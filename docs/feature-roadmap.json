@@ -1,0 +1,78 @@
+{
+  "phases": [
+    "Foundation and Project Verification",
+    "Customer Experience",
+    "Merchant Experience",
+    "Backend and Production Security",
+    "Wallet Integrations and Future Enhancements"
+  ],
+  "features": [
+    {
+      "id": "C001",
+      "name": "Business category and subcategory catalog",
+      "description": "Define a structured, maintainable catalog of primary business categories and optional subcategories for merchants to select during setup.",
+      "phase": "Customer Experience",
+      "priority": "high",
+      "status": "planned",
+      "evidence_files": [],
+      "dependencies": [],
+      "notes": "Initial taxonomy includes cafés, restaurants, bakeries, barbershops, beauty salons, supermarkets, fitness, bookstores, car services, other local services."
+    },
+    {
+      "id": "C002",
+      "name": "Merchant category selection during onboarding",
+      "description": "Add UI for merchants to pick a primary category and optional subcategory from the catalog when creating a business.",
+      "phase": "Customer Experience",
+      "priority": "high",
+      "status": "planned",
+      "evidence_files": [],
+      "dependencies": ["C001"],
+      "notes": ""
+    },
+    {
+      "id": "C003",
+      "name": "Category‑based customer business discovery and filtering",
+      "description": "Enable customers to browse and filter businesses by category and subcategory in discovery screens.",
+      "phase": "Customer Experience",
+      "priority": "medium",
+      "status": "planned",
+      "evidence_files": [],
+      "dependencies": ["C001"],
+      "notes": ""
+    },
+    {
+      "id": "M001",
+      "name": "Category‑aware loyalty card and stamp presets",
+      "description": "Provide default stamp‑icon presets and card visual themes that correspond to the merchant’s selected business category.",
+      "phase": "Merchant Experience",
+      "priority": "high",
+      "status": "planned",
+      "evidence_files": [],
+      "dependencies": ["C001"],
+      "notes": "Icons are identified by stable keys (e.g., \"coffee_cup\", \"fork_plate\")."
+    },
+    {
+      "id": "M002",
+      "name": "Merchant card appearance customization",
+      "description": "Allow merchants to customize card theme, colors, logo, and choose or upload stamp icons, with a live preview before publishing.",
+      "phase": "Merchant Experience",
+      "priority": "high",
+      "status": "planned",
+      "evidence_files": [],
+      "dependencies": ["M001"],
+      "notes": "Category presets act as defaults; merchants may select any icon from the global icon catalog."
+    },
+    {
+      "id": "C004",
+      "name": "Customer‑facing dynamic card rendering and preview",
+      "description": "Render loyalty cards on the customer side using the business/program configuration, showing earned vs. unearned stamps and custom theme.",
+      "phase": "Customer Experience",
+      "priority": "high",
+      "status": "planned",
+      "evidence_files": [],
+      "dependencies": ["M001", "M002"],
+      "notes": "Rendering must read icon keys and theme data; no hard‑coded stamp widgets."
+    }
+  ],
+  "development_strategy": "Proceed through the five product phases, completing the customer‑experience features before merchant‑experience customisation, then backend integration and wallet support."
+}
