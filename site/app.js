@@ -414,7 +414,7 @@ function applyShopLang(b){
   const offered=(Array.isArray(b.langs)&&b.langs.length?b.langs:LANGS).filter(l=>LANGS.includes(l));
   if(!offered.length) return LANGS;
   const ex=storedExplicit();
-  const want=ex&&offered.includes(ex)?ex:(offered.includes(b.defaultLang)?b.defaultLang:offered[0]);
+  const want=ex&&offered.includes(ex)?ex:offered.includes(b.defaultLang)?b.defaultLang:offered.includes(LANG)?LANG:offered[0];
   if(want!==LANG){ LANG=want; applyDocLang(); }
   return offered;
 }

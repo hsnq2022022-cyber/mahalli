@@ -100,7 +100,14 @@ async function ensureClass(sa: any, bundle: any, patch: boolean) {
   } else if (!r.ok) throw new Error('class create: ' + (await r.text()));
 }
 
-function buildObject(c: any, bundle: any) {
+// soonest expiry of the customer's active rewards (null when none expire)
+async function rewardExpiry(customerId: string): Promise<string | null> {
+  const { data } = await admin.from('reward_grants').select('expires_at').eq('customer_id', customerId).eq('status', 'active')
+    .not('expires_at', 'is', null).order('expires_at').limit(1);
+  return data?.[0]?.expires_at ?? null;
+}
+
+function buildObject(c: any, bundle: any, expiry: string | null = null) {
   const { biz, program, branches } = bundle;
   const left = Math.max(0, program.required - c.balance);
   const isPoints = program.type === 'points';
@@ -113,7 +120,7 @@ function buildObject(c: any, bundle: any) {
     },
     barcode: { type: 'QR_CODE', value: c.code, alternateText: c.code },
     textModulesData: [
-      { id: 'next', header: 'المكافأة القادمة', body: c.rewards > 0 ? `${c.rewards} مكافأة جاهزة 🎉` : `${left} متبقية` },
+      { id: 'next', header: 'المكافأة القادمة', body: c.rewards > 0 ? `${c.rewards} مكافأة جاهزة 🎉${expiry ? ` · صالحة حتى ${String(expiry).slice(0, 10)}` : ''}` : `${left} متبقية` },
       { id: 'reward', header: 'المكافأة', body: program.reward_name || 'صنف مجاني' },
     ],
   };
@@ -167,7 +174,7 @@ Deno.serve(async (req) => {
       const now = Math.floor(Date.now() / 1000);
       const jwt = await signJwt({
         iss: sa.client_email, aud: 'google', typ: 'savetowallet', iat: now,
-        origins: [new URL(SITE).origin], payload: { loyaltyObjects: [buildObject(c, bundle)] },
+        origins: [new URL(SITE).origin], payload: { loyaltyObjects: [buildObject(c, bundle, await rewardExpiry(c.id))] },
       }, sa);
       await admin.from('customers').update({ wallet_issued_at: new Date().toISOString() }).eq('id', c.id);
       return json({ url: `https://pay.google.com/gp/v/save/${jwt}` });
@@ -191,7 +198,23 @@ Deno.serve(async (req) => {
           await admin.from('campaigns').update({ status: 'failed' }).eq('id', c.id);
         }
       }
-      return json({ status: 'ok', processed: done });
+      // cards whose balance changed through server-side expiry (see _expire / wallet_dirty)
+      let refreshed = 0;
+      const { data: dirty } = await admin.rpc('claim_wallet_dirty', { p_limit: 200 });
+      const ids = (dirty ?? []).map((r: any) => (typeof r === 'string' ? r : r.claim_wallet_dirty ?? r.id)).filter(Boolean);
+      if (ids.length) {
+        const { data: custs } = await admin.from('customers').select('*').in('id', ids);
+        const bundles = new Map<string, any>();
+        for (const c of custs ?? []) {
+          try {
+            if (!bundles.has(c.business_id)) bundles.set(c.business_id, await loadBusinessBundle(c.business_id));
+            const obj = buildObject(c, bundles.get(c.business_id), await rewardExpiry(c.id));
+            const r = await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
+            if (r.ok) refreshed++;
+          } catch (e) { console.error(e); }
+        }
+      }
+      return json({ status: 'ok', processed: done, refreshed });
     }
 
     const user = await requireUser(req);
@@ -201,7 +224,7 @@ Deno.serve(async (req) => {
       const { data: c } = await user.from('customers').select('*').eq('id', body.customer_id).maybeSingle();   // RLS: members only
       if (!c) return json({ error: 'not_found' }, 404);
       const bundle = await loadBusinessBundle(c.business_id);
-      const obj = buildObject(c, bundle);
+      const obj = buildObject(c, bundle, await rewardExpiry(c.id));
       const r = await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
       if (r.status === 404) return json({ status: 'not_in_wallet' });
       if (!r.ok) return json({ error: 'google', detail: await r.text() }, 502);

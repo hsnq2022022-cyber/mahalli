@@ -61,7 +61,13 @@ const rpc={
       if(m==='DELETE'){ const del=new Set(filt(db[t],u.searchParams)); db[t]=db[t].filter(r=>!del.has(r)); return route.fulfill({status:204,headers:CORS}); } }
     return route.fulfill(J({}));
   });
-  const base='file://'+path.resolve(__dirname,'../index.html');
+  // served over http like the real site: with file:// URLs Chromium sometimes loses localStorage across a reload
+  const http=require('http'), fsx=require('fs'), root=path.resolve(__dirname,'..');
+  const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webmanifest':'application/manifest+json','.ico':'image/x-icon','.woff2':'font/woff2'};
+  const srv=http.createServer((rq,rs)=>{ const f=path.join(root,decodeURIComponent(new URL(rq.url,'http://x').pathname)); if(!f.startsWith(root)||!fsx.existsSync(f)||fsx.statSync(f).isDirectory()){ rs.writeHead(404); return rs.end(); }
+    rs.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream'}); fsx.createReadStream(f).pipe(rs); });
+  await new Promise(r=>srv.listen(0,'127.0.0.1',r));
+  const base=`http://127.0.0.1:${srv.address().port}/index.html`;
   const shot=async n=>{ await p.waitForTimeout(500); await (process.env.MOBILE?p:p.locator('#device')).screenshot({path:`${SP}/c-${n}.png`}); };
   const step=async(name,fn)=>{ try{ await fn(); console.log('ok   ',name); }catch(e){ process.exitCode=1; console.log('FAIL ',name,'-',e.message.split('\n')[0]); await shot('fail-'+name.replace(/\W+/g,'_')); throw e; } };
   try{
@@ -124,7 +130,7 @@ const rpc={
   await step('wallet button (not configured)',async()=>{ await p.click('#gw'); await p.waitForSelector('text=not live yet'); });
   await step('login existing',async()=>{ await p.goto(base+'#/join/'+slug+'?new=1'); await p.click('[data-seg=jmode] >> text=I have a card'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); });
   await step('team: cashier joins with own account, limited access',async()=>{
-    const nBiz=db.businesses.length; await p.goto('about:blank'); await p.goto(base+'#/auth');
+    const nBiz=db.businesses.length; await p.goto(base+'?fresh='+Date.now()+'#/auth');
     await p.click('[data-seg=authMode] [data-v=team]'); await p.fill('#a_name','Noor'); await p.fill('#a_email','noor@test.co'); await p.fill('#a_pw','password1'); await p.fill('#a_code','teamcode12345678'); await p.check('input[type=checkbox]'); await p.click('button[type=submit]');
     await p.waitForSelector('#list'); if(db.businesses.length!==nBiz) throw new Error('team signup created a business');
     if(!db.team_members[0].user_id) throw new Error('invite not claimed');
@@ -133,7 +139,7 @@ const rpc={
     await p.goto(base+'#/app/program'); await p.waitForSelector('#list'); });
   await step('cashier signs out',async()=>{ await p.evaluate(()=>localStorage.clear()); authUser=null; });
   await step('password recovery: counter reset for customer, email link for merchant',async()=>{
-    await p.evaluate(()=>localStorage.clear()); authUser=null; await p.goto('about:blank'); await p.goto(base+'#/auth');
+    await p.evaluate(()=>localStorage.clear()); authUser=null; await p.goto(base+'?fresh='+Date.now()+'#/auth');
     await p.click('[data-seg=authMode] [data-v=in]'); await p.click('#forgot'); await p.fill('#ff [name=email]','h@test.co'); await p.click('#ff button[type=submit]'); await p.waitForTimeout(600);
     if(!log.some(x=>x.includes('/auth/v1/recover'))) throw new Error('recover not requested'); });
   }catch(e){}
@@ -145,5 +151,5 @@ const rpc={
   console.log('customers:',db.customers.map(c=>c.first_name+' bal='+c.balance+' src='+c.source).join(', '));
   console.log('campaigns recorded (should be 0, wallet off):',db.campaigns.length);
   console.log('JS errors:',JSON.stringify(errs)); if(errs.length) process.exitCode=1;
-  await b.close();
+  await b.close(); srv.close();
 })();
