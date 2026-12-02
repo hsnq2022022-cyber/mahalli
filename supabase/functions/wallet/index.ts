@@ -128,6 +128,28 @@ async function requireUser(req: Request) {
   return data?.user ? client : null;
 }
 
+/* ---------- campaign messages (shared by 'message' and 'run-due') ---------- */
+async function sendMessages(sa: any, rows: any[], header: string, text: string) {
+  const result = { sent: 0, not_in_wallet: 0, failed: 0 };
+  const queue = [...rows];
+  const worker = async () => {
+    for (let c = queue.pop(); c; c = queue.pop()) {
+      try {
+        const r = await gfetch(sa, 'POST', `loyaltyObject/${objectId(c.code)}/addMessage`,
+          { message: { header, body: text, messageType: 'TEXT_AND_NOTIFY' } });
+        if (r.ok) result.sent++; else if (r.status === 404) result.not_in_wallet++; else result.failed++;
+      } catch { result.failed++; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+  return result;
+}
+function sameSecret(a: string, b: string) {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 /* ---------- handler ---------- */
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -155,6 +177,26 @@ Deno.serve(async (req) => {
       }, sa);
       await admin.from('customers').update({ wallet_issued_at: new Date().toISOString() }).eq('id', c.id);
       return json({ url: `https://pay.google.com/gp/v/save/${jwt}` });
+    }
+
+    if (body.action === 'run-due') {   // called by pg_cron/pg_net with the shared secret; never by browsers
+      if (!sameSecret(req.headers.get('x-cron-secret') || '', Deno.env.get('CRON_SECRET') || '')) return json({ error: 'unauthorized' }, 401);
+      const { data: due, error: dueErr } = await admin.rpc('claim_due_campaigns', { p_limit: 20 });
+      if (dueErr) return json({ error: 'internal' }, 500);
+      let done = 0;
+      for (const c of due ?? []) {
+        try {
+          const { data: rows } = await admin.from('customers').select('id,code').eq('business_id', c.business_id).in('id', (c.customer_ids ?? []).slice(0, 1000));
+          const { data: biz } = await admin.from('businesses').select('name').eq('id', c.business_id).single();
+          const r = await sendMessages(sa, rows ?? [], String(biz?.name || '').slice(0, 60), String(c.text).slice(0, 180));
+          await admin.from('campaigns').update({ status: 'sent', recipients: r.sent, delivered: r.sent, failed: r.failed }).eq('id', c.id);
+          done++;
+        } catch (e) {
+          console.error(e);
+          await admin.from('campaigns').update({ status: 'failed' }).eq('id', c.id);
+        }
+      }
+      return json({ status: 'ok', processed: done });
     }
 
     const user = await requireUser(req);
@@ -190,18 +232,7 @@ Deno.serve(async (req) => {
       if (!own) return json({ error: 'forbidden' }, 403);
       const { data: biz } = await admin.from('businesses').select('name').eq('id', businesses[0]).single();
       const header = String(biz?.name || '').slice(0, 60);   // the title is always the business name, never caller-chosen
-      const result = { sent: 0, not_in_wallet: 0, failed: 0 };
-      const queue = [...(rows ?? [])];
-      const worker = async () => {
-        for (let c = queue.pop(); c; c = queue.pop()) {
-          try {
-            const r = await gfetch(sa, 'POST', `loyaltyObject/${objectId(c.code)}/addMessage`,
-              { message: { header, body: text, messageType: 'TEXT_AND_NOTIFY' } });
-            if (r.ok) result.sent++; else if (r.status === 404) result.not_in_wallet++; else result.failed++;
-          } catch { result.failed++; }
-        }
-      };
-      await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+      const result = await sendMessages(sa, rows ?? [], header, text);
       return json(result);
     }
 

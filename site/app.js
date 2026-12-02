@@ -11,6 +11,7 @@ const CONFIG = {
   appName: tl('CONFIG.1'),
   supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
   freeCustomers: 25,
+  scheduledCampaigns: false,   // true only after supabase/scheduled-campaigns-setup.sql was run (pg_cron + CRON_SECRET)
 };
 
 /* ---------- icons ---------- */
@@ -259,8 +260,8 @@ const COLS = {
     from:r=>({id:r.id,name:r.name,phone:r.phone,cc:r.phone_cc,role:r.role,branch:r.branch_id||'',active:r.active,code:r.invite_code||'',linked:!!r.user_id})},
   segments:{table:'segments',to:x=>({id:x.id,base:x.base,title:x.title}),from:r=>({id:r.id,base:r.base,title:r.title})},
   campaigns:{table:'campaigns',
-    to:c=>({id:c.id,name:c.name||'',text:c.text,audience:c.audience||'all',recipients:c.count||0,delivered:c.delivered||0,failed:c.failed||0,scheduled_at:c.scheduled?new Date(c.scheduled).toISOString():null}),
-    from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,delivered:r.delivered,failed:r.failed,at:ms(r.created_at),scheduled:ms(r.scheduled_at)})},
+    to:c=>({id:c.id,name:c.name||'',text:c.text,audience:c.audience||'all',recipients:c.count||0,delivered:c.delivered||0,failed:c.failed||0,scheduled_at:c.scheduled?new Date(c.scheduled).toISOString():null,status:c.status||'sent',customer_ids:c.ids||[]}),
+    from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,delivered:r.delivered,failed:r.failed,at:ms(r.created_at),scheduled:ms(r.scheduled_at),status:r.status,ids:r.customer_ids||[]})},
 };
 
 let synced = {}, syncTimer = null, syncing = false, syncAgain = false, lastLoad = 0, lastAuthUser = null;
@@ -1033,7 +1034,7 @@ route('app/campaigns',()=>{
           <span class="hint" id="audCount"></span></div>
         <div class="field"><label>${t('r_app_campaigns.10')}</label><input class="input" id="cname" maxlength="40" placeholder="${t('r_app_campaigns.11')}"><span class="hint">${t('r_app_campaigns.12')}</span></div>
         <div class="field"><div class="row-between"><label>${t('r_app_campaigns.13')}</label>${counterOf('',180)}</div><textarea class="textarea" id="ctext" data-max="180" maxlength="180" placeholder="${t('r_app_campaigns.14')} ☕"></textarea><span class="hint">${t('r_app_campaigns.15')}</span></div>
-        ${S.cloud?`<p class="tiny muted">${t('r_app_campaigns.5')}</p>`
+        ${S.cloud&&!CONFIG.scheduledCampaigns?`<p class="tiny muted">${t('r_app_campaigns.5')}</p>`
       :`<div class="field"><span class="label">${t('r_app_campaigns.8')}</span>${seg('when',[['now',t('r_app_campaigns.6')],['later',t('r_app_campaigns.7')]],'now')}<input class="input" type="datetime-local" id="whenAt" hidden></div>`}
       </div>
       <div class="section-t"><h3>${t('r_app_campaigns.16')}</h3></div>
@@ -1060,10 +1061,11 @@ route('app/campaigns',()=>{
         $('#pok',sh).onclick=()=>{ closeSheet(); cnt(); valid(); };
         draw(); });
     const valid=()=>{ $('#sendC',root).disabled=!$('#ctext',root).value.trim() || (st.when==='later'&&!$('#whenAt',root).value) || (st.aud==='custom'&&!st.ids.size); };
-    const hist=()=>{ $('#hist',root).innerHTML=S.campaigns.length?`<div class="list">${[...S.campaigns].reverse().map(c=>`<div class="li"><span class="ic">${icon(c.scheduled?'clock':'send')}</span><span class="tx"><b>${esc(c.name||t('r_app_campaigns.30'))}</b><span>${esc(c.text)}</span></span><span class="pill ${c.scheduled?'warn':'ok'}">${c.scheduled?t('r_app_campaigns.31'):fmt(c.count)+t('r_app_campaigns.32')}</span></div>`).join('')}</div>`
+    const hist=()=>{ $('#hist',root).innerHTML=S.campaigns.length?`<div class="list">${[...S.campaigns].reverse().map(c=>`<div class="li"><span class="ic">${icon(c.scheduled?'clock':'send')}</span><span class="tx"><b>${esc(c.name||t('r_app_campaigns.30'))}</b><span>${esc(c.text)}</span></span><span class="pill ${c.scheduled&&c.status!=='sent'?'warn':'ok'}">${c.status==='failed'?t('r_app_campaigns.failed'):c.scheduled&&c.status!=='sent'?t('r_app_campaigns.31'):fmt(c.count)+t('r_app_campaigns.32')}</span>${c.status==='scheduled'?`<button class="icon-btn" data-cx="${c.id}" aria-label="${t('r_app_campaigns.cancel')}">${icon('trash')}</button>`:''}</div>`).join('')}</div>`
       :`<div class="empty"><div class="ic">${icon('send')}</div><b>${t('r_app_campaigns.33')}</b><span>${t('r_app_campaigns.34')}</span></div>`; };
     $('#aud',root).onchange=e=>{st.aud=e.target.value; cnt(); valid(); if(st.aud==='custom') pick();};
     $('#ctext',root).oninput=e=>{ $('#pv',root).textContent=e.target.value||t('r_app_campaigns.19'); valid(); };
+    $('#hist',root).onclick=e=>{ const b=e.target.closest('[data-cx]'); if(!b) return; S.campaigns=S.campaigns.filter(x=>x.id!==b.dataset.cx); save(); hist(); };
     bindSeg(root,'when',v=>{st.when=v;$('#whenAt',root).hidden=v!=='later';valid();});
     const whenAt=$('#whenAt',root); if(whenAt) whenAt.oninput=valid;
     $('#sendC',root).onclick=async()=>{
@@ -1071,6 +1073,13 @@ route('app/campaigns',()=>{
       const btn=$('#sendC',root); let rec={id:uid(),name,text,audience:st.aud,count:n,at:Date.now(),scheduled:null};
       if(isCloud()){
         if(!n) return toast(t('r_app_campaigns.35'));
+        if(CONFIG.scheduledCampaigns&&st.when==='later'){   // real scheduling: stored with a fixed audience, sent by the server when due
+          const at=+new Date($('#whenAt',root).value);
+          if(!(at>Date.now()+5*60000)) return toast(t('r_app_campaigns.sched5'));
+          rec={...rec,scheduled:at,status:'scheduled',ids:list.map(c=>c.id)};
+          S.campaigns.push(rec); save(); toast(t('r_app_campaigns.41'));
+          $('#ctext',root).value=''; $('#cname',root).value=''; $('#pv',root).textContent=t('r_app_campaigns.19'); bindCounters(root); valid(); hist(); return;
+        }
         btn.disabled=true;
         const r=await callWallet('message',{customer_ids:list.map(c=>c.id),header:S.business.name,body:text});
         if(r.error==='wallet_not_configured'){ btn.disabled=false; return toast(t('r_app_campaigns.36')); }
