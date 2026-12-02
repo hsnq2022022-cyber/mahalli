@@ -217,6 +217,9 @@ const ERR_MAP = [
   [/program not found/i,'هذا البرنامج غير متاح'],
   [/not allowed/i,'ليست لديك صلاحية لهذا الإجراء'],
   [/name required/i,'الاسم مطلوب'],
+  [/weak password/i,'كلمة المرور قصيرة: 6 أحرف على الأقل'],
+  [/wrong_password/i,'رقم الجوال أو كلمة المرور غير صحيحة'],
+  [/locked/i,'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة'],
   [/phone_check|phone ~/i,'رقم الجوال غير صحيح'],
   [/duplicate key|23505/i,'هذه القيمة مستخدمة مسبقاً'],
   [/failed to fetch|networkerror|load failed|network request/i,'تعذّر الاتصال بالخادم، تحقق من الإنترنت'],
@@ -235,15 +238,15 @@ const designRow = () => { const d=S.design; return {shape:d.shape,bg:d.bg,fg:d.f
 
 const COLS = {
   branches:{table:'branches',
-    to:b=>({id:b.id,name:b.name,msg:b.msg||'',address:b.address||'',maps_url:b.maps||'',phone:b.phone||'',phone_cc:b.cc||'IQ',active:!!b.active,nearby:!!b.nearby}),
-    from:r=>({id:r.id,name:r.name,msg:r.msg,address:r.address,maps:r.maps_url,phone:r.phone,cc:r.phone_cc,active:r.active,nearby:r.nearby})},
+    to:b=>({id:b.id,name:b.name,msg:b.msg||'',address:b.address||'',maps_url:b.maps||'',phone:b.phone||'',phone_cc:b.cc||'IQ',active:!!b.active,nearby:!!b.nearby,lat:b.lat??null,lng:b.lng??null}),
+    from:r=>({id:r.id,name:r.name,msg:r.msg,address:r.address,maps:r.maps_url,phone:r.phone,cc:r.phone_cc,active:r.active,nearby:r.nearby,lat:r.lat,lng:r.lng})},
   team:{table:'team_members',
     to:t=>({id:t.id,name:t.name,phone:t.phone||'',phone_cc:t.cc||'IQ',role:t.role,branch_id:t.branch||null,active:!!t.active}),
     from:r=>({id:r.id,name:r.name,phone:r.phone,cc:r.phone_cc,role:r.role,branch:r.branch_id||'',active:r.active})},
   segments:{table:'segments',to:x=>({id:x.id,base:x.base,title:x.title}),from:r=>({id:r.id,base:r.base,title:r.title})},
   campaigns:{table:'campaigns',
-    to:c=>({id:c.id,name:c.name||'',text:c.text,audience:c.audience||'all',recipients:c.count||0,scheduled_at:c.scheduled?new Date(c.scheduled).toISOString():null}),
-    from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,at:ms(r.created_at),scheduled:ms(r.scheduled_at)})},
+    to:c=>({id:c.id,name:c.name||'',text:c.text,audience:c.audience||'all',recipients:c.count||0,delivered:c.delivered||0,failed:c.failed||0,scheduled_at:c.scheduled?new Date(c.scheduled).toISOString():null}),
+    from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,delivered:r.delivered,failed:r.failed,at:ms(r.created_at),scheduled:ms(r.scheduled_at)})},
 };
 
 let synced = {}, syncTimer = null, syncing = false, syncAgain = false;
@@ -316,6 +319,22 @@ async function loadCloud(user){
   synced={};
   for(const [name,m] of Object.entries(COLS)) synced[name]=new Map(S[name].map(x=>[x.id,JSON.stringify(m.to(x))]));
   queueSync();
+}
+
+/* ---------- Google Wallet bridge (Edge Function "wallet") ---------- */
+let walletOff = false;
+const siteBase = () => (location.origin+location.pathname).replace(/[^/]*$/,'').replace(/\/+$/,'');
+async function callWallet(action,payload={}){
+  if(!SB) return {error:'offline'};
+  try{
+    const {data,error}=await SB.functions.invoke('wallet',{body:{action,site:siteBase(),...payload}});
+    if(error){ try{ return await error.context.json(); }catch(e){ return {error:'failed'}; } }
+    return data||{};
+  }catch(e){ return {error:'failed'}; }
+}
+function walletPush(c){   // fire-and-forget: refresh the member's pass after a balance change
+  if(!isCloud()||walletOff) return;
+  callWallet('update',{customer_id:c.id}).then(r=>{ if(r.error==='wallet_not_configured') walletOff=true; });
 }
 
 /* ---------- public (anonymous) reads for the customer page ---------- */
@@ -391,6 +410,7 @@ async function earn(c,amount=1){
     const before=c.rewards;
     const {data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount}); if(error) throw error;
     Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now()});
+    walletPush(c);
     return Math.max(0,c.rewards-before);
   }
   const p=S.program; let newRewards=0;
@@ -402,7 +422,7 @@ async function earn(c,amount=1){
 async function redeem(c){
   if(isCloud()){
     const {data:r,error}=await SB.rpc('redeem',{p_customer:c.id}); if(error) throw error;
-    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); return true;
+    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); walletPush(c); return true;
   }
   if(c.rewards<1) return false;
   c.rewards--; c.redeemed++; S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); save(); return true;
@@ -854,8 +874,8 @@ function serveCustomer(c,after){
 
 /* ---------- App: Campaigns ---------- */
 route('app/campaigns',()=>{
-  const audiences=[{id:'all',title:'الجميع',test:()=>true},...SEGMENT_TEMPLATES.map(t=>({id:t.id,title:t.title,test:t.test})),...S.segments.map(s=>({id:s.id,title:s.title,test:SEGMENT_TEMPLATES.find(t=>t.id===s.base)?.test||(()=>true)}))];
-  const st={aud:'all',when:'now'};
+  const audiences=[{id:'all',title:'الجميع',test:()=>true},{id:'custom',title:'عملاء محددون…',test:()=>false},...SEGMENT_TEMPLATES.map(t=>({id:t.id,title:t.title,test:t.test})),...S.segments.map(s=>({id:s.id,title:s.title,test:SEGMENT_TEMPLATES.find(t=>t.id===s.base)?.test||(()=>true)}))];
+  const st={aud:'all',when:'now',ids:new Set()};
   return {html:`<div class="view">
     ${topbar('الحملات',{sub:'رسالة تظهر على شاشة قفل عملائك'})}
     <div class="body with-tabs">
@@ -864,7 +884,8 @@ route('app/campaigns',()=>{
           <span class="hint" id="audCount"></span></div>
         <div class="field"><label>اسم الحملة</label><input class="input" id="cname" maxlength="40" placeholder="مثال: عروض الجمعة"><span class="hint">لسجلاتك فقط — لا يراه العملاء.</span></div>
         <div class="field"><div class="row-between"><label>نص الحملة</label>${counterOf('',180)}</div><textarea class="textarea" id="ctext" data-max="180" maxlength="180" placeholder="مثال: عرض اليوم: الختم مضاعف على كل المشروبات ☕"></textarea><span class="hint">هذا ما يقرأه عميلك على شاشة القفل.</span></div>
-        <div class="field"><span class="label">التوقيت</span>${seg('when',[['now','إرسال الآن'],['later','جدولة']],'now')}<input class="input" type="datetime-local" id="whenAt" hidden></div>
+        ${S.cloud?`<p class="tiny muted">الإرسال فوري عبر Google Wallet، ويصل فقط لمن أضاف بطاقته للمحفظة. حد Google: 3 إشعارات لكل بطاقة كل 24 ساعة.</p>`
+      :`<div class="field"><span class="label">التوقيت</span>${seg('when',[['now','إرسال الآن'],['later','جدولة']],'now')}<input class="input" type="datetime-local" id="whenAt" hidden></div>`}
       </div>
       <div class="section-t"><h3>كيف سيظهر</h3></div>
       <div class="phone-mock"><div class="time">9:41</div><div class="date">شاشة القفل</div>
@@ -875,18 +896,43 @@ route('app/campaigns',()=>{
     </div></div>`,
   mount(root){
     bindCounters(root);
-    const cnt=()=>{ const a=audiences.find(x=>x.id===st.aud); const n=S.customers.filter(a.test).length; $('#audCount',root).textContent=`${fmt(n)} عميل ضمن هذه الفئة`; return n; };
-    const valid=()=>{ $('#sendC',root).disabled=!$('#ctext',root).value.trim() || (st.when==='later'&&!$('#whenAt',root).value); };
+    const recips=()=>st.aud==='custom'?S.customers.filter(c=>st.ids.has(c.id)):S.customers.filter(audiences.find(x=>x.id===st.aud).test);
+    const cnt=()=>{ const n=recips().length; $('#audCount',root).textContent=st.aud==='custom'?`${fmt(n)} عميل محدد`:`${fmt(n)} عميل ضمن هذه الفئة`; return n; };
+    const pick=()=>openSheet('اختر العملاء',`<div class="search"><input class="input" id="pq" placeholder="ابحث بالاسم أو الرقم"></div>
+      <div class="row between"><span class="small muted" id="pc"></span><button class="btn btn-ghost btn-sm" id="pall">تحديد الكل</button></div><div class="list" id="pl"></div>`,
+      `<button class="btn btn-primary" id="pok">تم</button>`,sh=>{
+        let term='';
+        const draw=()=>{ const items=S.customers.filter(c=>!term||(fullName(c)+c.phone).toLowerCase().includes(term));
+          $('#pl',sh).innerHTML=items.map(c=>`<label class="li"><input type="checkbox" data-id="${c.id}" ${st.ids.has(c.id)?'checked':''} style="width:20px;height:20px;accent-color:var(--ice-hi)"><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr" style="text-align:right">${country(c.cc).dial} ${esc(c.phone)}</span></span></label>`).join('')||'<div class="empty"><b>لا نتائج</b></div>';
+          $('#pc',sh).textContent=`${fmt(st.ids.size)} محدد`; };
+        $('#pq',sh).oninput=e=>{term=e.target.value.trim().toLowerCase();draw();};
+        $('#pl',sh).onchange=e=>{ const i=e.target.dataset.id; if(!i) return; e.target.checked?st.ids.add(i):st.ids.delete(i); $('#pc',sh).textContent=`${fmt(st.ids.size)} محدد`; };
+        $('#pall',sh).onclick=()=>{ S.customers.forEach(c=>st.ids.add(c.id)); draw(); };
+        $('#pok',sh).onclick=()=>{ closeSheet(); cnt(); valid(); };
+        draw(); });
+    const valid=()=>{ $('#sendC',root).disabled=!$('#ctext',root).value.trim() || (st.when==='later'&&!$('#whenAt',root).value) || (st.aud==='custom'&&!st.ids.size); };
     const hist=()=>{ $('#hist',root).innerHTML=S.campaigns.length?`<div class="list">${[...S.campaigns].reverse().map(c=>`<div class="li"><span class="ic">${icon(c.scheduled?'clock':'send')}</span><span class="tx"><b>${esc(c.name||'حملة')}</b><span>${esc(c.text)}</span></span><span class="pill ${c.scheduled?'warn':'ok'}">${c.scheduled?'مجدولة':fmt(c.count)+' وصلتهم'}</span></div>`).join('')}</div>`
       :`<div class="empty"><div class="ic">${icon('send')}</div><b>لم تُرسل أي حملة بعد</b><span>أول حملة سترسلها ستظهر هنا مع عدد من وصلتهم.</span></div>`; };
-    $('#aud',root).onchange=e=>{st.aud=e.target.value;cnt();};
+    $('#aud',root).onchange=e=>{st.aud=e.target.value; cnt(); valid(); if(st.aud==='custom') pick();};
     $('#ctext',root).oninput=e=>{ $('#pv',root).textContent=e.target.value||'نص حملتك يظهر هنا.'; valid(); };
     bindSeg(root,'when',v=>{st.when=v;$('#whenAt',root).hidden=v!=='later';valid();});
     $('#whenAt',root).oninput=valid;
-    $('#sendC',root).onclick=()=>{
-      const n=cnt(); const scheduled=st.when==='later'?+new Date($('#whenAt',root).value):null;
-      S.campaigns.push({id:uid('m'),name:$('#cname',root).value.trim(),text:$('#ctext',root).value.trim(),audience:st.aud,count:n,at:Date.now(),scheduled});
-      save(); toast(scheduled?'تمت جدولة الحملة':`أُرسلت إلى ${fmt(n)} عميل`);
+    $('#sendC',root).onclick=async()=>{
+      const list=recips(), n=list.length, text=$('#ctext',root).value.trim(), name=$('#cname',root).value.trim();
+      const btn=$('#sendC',root); let rec={id:uid(),name,text,audience:st.aud,count:n,at:Date.now(),scheduled:null};
+      if(isCloud()){
+        if(!n) return toast('لا يوجد عملاء في هذه الفئة');
+        btn.disabled=true;
+        const r=await callWallet('message',{customer_ids:list.map(c=>c.id),header:S.business.name,body:text});
+        if(r.error==='wallet_not_configured'){ btn.disabled=false; return toast('إرسال الحملات يحتاج تفعيل Google Wallet أولاً'); }
+        if(r.error){ btn.disabled=false; return toast('تعذّر إرسال الحملة، حاول لاحقاً'); }
+        rec={...rec,count:r.sent,delivered:r.sent,failed:r.failed};
+        toast(`وصلت إلى ${fmt(r.sent)} عميل`+(r.not_in_wallet?` · ${fmt(r.not_in_wallet)} لم يضيفوا البطاقة بعد`:'')+(r.failed?` · ${fmt(r.failed)} تعذّر`:''));
+      }else{
+        rec.scheduled=st.when==='later'?+new Date($('#whenAt',root).value):null;
+        toast(rec.scheduled?'تمت جدولة الحملة':`أُرسلت إلى ${fmt(n)} عميل`);
+      }
+      S.campaigns.push(rec); save();
       $('#ctext',root).value=''; $('#cname',root).value=''; $('#pv',root).textContent='نص حملتك يظهر هنا.'; bindCounters(root); valid(); hist();
     };
     cnt(); hist();
@@ -1079,7 +1125,7 @@ route('app/branches',()=>({html:`<div class="view">
       $('#list',root).innerHTML=S.branches.length?S.branches.map(b=>`<div class="card stack">
           <div class="row between"><div><b style="color:var(--ice-hi);font-size:16px">${esc(b.name)}</b><div class="small muted">${esc(b.address||'بدون عنوان')}</div></div><span class="pill ${b.active?'ok':''}"><span class="dot"></span>${b.active?'نشط':'معطّل'}</span></div>
           ${b.msg?`<div class="notif" style="animation:none"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">📍</div><div class="nt"><b>إشعار القرب <em>${esc(S.business.name)}</em></b>${esc(b.msg)}</div></div>`:''}
-          <div class="row between"><div><b style="color:var(--ice-hi);font-size:14px">تذكير العملاء القريبين</b><div class="tiny muted">تظهر بطاقتهم على شاشة القفل عند اقترابهم.</div></div><button class="switch ${b.nearby?'on':''}" data-nb="${b.id}" aria-label="تذكير القرب"></button></div>
+          <div class="row between"><div><b style="color:var(--ice-hi);font-size:14px">تذكير العملاء القريبين</b><div class="tiny muted">${b.lat==null?'أضف إحداثيات الفرع لتفعيله. ':''}تظهر بطاقتهم على شاشة القفل عند اقترابهم؛ المسافة تحددها Google.</div></div><button class="switch ${b.nearby?'on':''}" data-nb="${b.id}" aria-label="تذكير القرب"></button></div>
           <div class="row"><button class="btn btn-ghost btn-sm" data-edit="${b.id}">${icon('edit')} تعديل</button><button class="btn btn-ghost btn-sm" data-tog="${b.id}">${b.active?'تعطيل':'تفعيل'}</button>${b.maps?`<a class="btn btn-ghost btn-sm" href="${esc(b.maps)}" target="_blank" rel="noopener">${icon('pin')} الخريطة</a>`:''}</div>
         </div>`).join('')
         :`<div class="empty"><div class="ic">${icon('store')}</div><b>لا توجد فروع بعد</b><span>أضف الفرع اللي يكسب فيه العملاء أختامهم.</span><button class="btn btn-primary btn-sm" style="margin-top:8px" id="add2">${icon('plus')} إضافة فرع</button></div>`;
@@ -1096,22 +1142,31 @@ route('app/branches',()=>({html:`<div class="view">
     draw();
   }}));
 function branchSheet(b,after){
-  const isNew=!b; b=b||{name:'',msg:'',address:'',maps:'',phone:'',cc:S.business.country,active:true,nearby:false};
+  const isNew=!b; b=b||{name:'',msg:'',address:'',maps:'',phone:'',cc:S.business.country,active:true,nearby:false,lat:null,lng:null};
   openSheet(isNew?'فرع جديد':'تعديل الفرع',`
     <form id="bf" class="stack">
       <div class="field"><div class="row-between"><label>اسم الفرع</label>${counterOf(b.name,60)}</div><input class="input" name="name" required data-max="60" maxlength="60" value="${esc(b.name)}" placeholder="مثال: فرع المنصور"></div>
-      <div class="field"><div class="row-between"><label>رسالة عند المرور بالفرع</label>${counterOf(b.msg,60)}</div><input class="input" name="msg" data-max="60" maxlength="60" value="${esc(b.msg)}" placeholder="مثال: قريب منّا؟ مرّنا ولك خصم 10% 🎁"><span class="hint">لما يقرب العميل من فرعك تظهر رسالتك على شاشة القفل.</span></div>
+      <div class="field"><div class="row-between"><label>رسالة عند المرور بالفرع</label>${counterOf(b.msg,60)}</div><input class="input" name="msg" data-max="60" maxlength="60" value="${esc(b.msg)}" placeholder="مثال: قريب منّا؟ مرّنا ولك خصم 10% 🎁"><span class="hint">للمعاينة فقط: في Google Wallet تعرض Google إشعار القرب بنصها الخاص، ولا يمكن تخصيص النص.</span></div>
       <div class="field"><span class="label">هكذا يراها عميلك</span><div class="notif" style="animation:none;border-radius:16px"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">${esc(bizInitial())}</div><div class="nt"><b>${esc(S.business.name)} <em>الآن</em></b><span id="mpv">${esc(b.msg||'رسالتك هنا')}</span></div></div></div>
       <div class="field"><label>العنوان</label><input class="input" name="address" value="${esc(b.address)}" placeholder="المنطقة، الشارع، أقرب نقطة دالة"></div>
-      <div class="field"><label>رابط الموقع في خرائط جوجل <span class="muted">(اختياري)</span></label><input class="input ltr" style="text-align:left" name="maps" type="url" value="${esc(b.maps)}" placeholder="https://maps.google.com/..."><span class="hint">يُستخدم لتحديد موقع إشعار القرب.</span></div>
+      <div class="field"><label>رابط الموقع في خرائط جوجل <span class="muted">(اختياري)</span></label><input class="input ltr" style="text-align:left" name="maps" type="url" value="${esc(b.maps)}" placeholder="https://maps.google.com/..."><span class="hint">الصق رابطاً كاملاً وسنقرأ الإحداثيات منه. الروابط المختصرة (goo.gl) لا تُقرأ.</span></div>
+      <div class="field"><span class="label">إحداثيات الفرع <span class="muted">(مطلوبة لإشعار القرب)</span></span>
+        <div class="grid-2"><input class="input ltr" style="text-align:left" name="lat" inputmode="decimal" placeholder="خط العرض 33.3152" value="${b.lat??''}"><input class="input ltr" style="text-align:left" name="lng" inputmode="decimal" placeholder="خط الطول 44.3661" value="${b.lng??''}"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="here" style="align-self:flex-start">${icon('pin')} استخدم موقعي الحالي</button></div>
       <div class="field"><label>هاتف الفرع <span class="muted">(اختياري)</span></label><div class="phone-row">${countrySelect('cc',b.cc,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" value="${esc(b.phone)}"></div></div>
     </form>`,
     `<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="save">حفظ الفرع</button>`,
     sh=>{
       bindCounters(sh);
       $('[name=msg]',sh).oninput=e=>$('#mpv',sh).textContent=e.target.value||'رسالتك هنا';
+      const setLL=(la,ln)=>{ $('[name=lat]',sh).value=la.toFixed(6); $('[name=lng]',sh).value=ln.toFixed(6); };
+      $('[name=maps]',sh).oninput=e=>{ const u=e.target.value, m=u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||u.match(/[?&](?:q|ll|query)=(-?\d+\.\d+),(-?\d+\.\d+)/); if(m) setLL(+m[1],+m[2]); };
+      $('#here',sh).onclick=()=>{ if(!navigator.geolocation) return toast('المتصفح لا يدعم تحديد الموقع');
+        navigator.geolocation.getCurrentPosition(p=>{ setLL(p.coords.latitude,p.coords.longitude); toast('تم تحديد موقعك'); },()=>toast('لم يُسمح بتحديد الموقع'),{enableHighAccuracy:true,timeout:10000}); };
       $('#save',sh).onclick=()=>{ const f=$('#bf',sh); if(!f.reportValidity()) return; const fd=Object.fromEntries(new FormData(f));
-        Object.assign(b,fd); if(isNew){ b.id=uid('b'); b.nearby=!!b.msg; S.branches.push(b); } save(); closeSheet(); toast('تم حفظ الفرع'); after&&after(); };
+        const la=fd.lat===''?null:Number(fd.lat), ln=fd.lng===''?null:Number(fd.lng);
+        if((la!==null&&!(la>=-90&&la<=90))||(ln!==null&&!(ln>=-180&&ln<=180))||((la===null)!==(ln===null))) return toast('الإحداثيات غير صحيحة');
+        Object.assign(b,fd,{lat:la,lng:ln}); if(isNew){ b.id=uid(); b.nearby=la!==null; S.branches.push(b); } save(); closeSheet(); toast('تم حفظ الفرع'); after&&after(); };
     });
 }
 
@@ -1211,31 +1266,45 @@ route('join',(q,slug)=>({html:loadingView,async mount(root){
           <p class="small" style="opacity:.85">${p.type==='points'?`اجمع ${fmt(p.required)} نقطة`:`اجمع ${fmt(p.required)} أختام`} واحصل على ${esc(rewardTextFor(p,b.currency))} 🎁</p>
         </div>
         <div class="card stack" style="margin-top:6px">
-          <form id="jf" class="stack">
-            <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
-            <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
-            <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" autocomplete="tel-national"></div><span class="hint">نستخدمه للتعرّف عليك عند الكاشير فقط.</span></div>
-            <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري — لهدية عيد ميلادك)</span></label><input class="input" name="birthday" type="date"></div>
-            <label class="check-row"><input type="checkbox" required><span>أوافق على <a class="link" href="#/privacy">سياسة الخصوصية</a> وعلى استلام إشعارات البرنامج على بطاقتي.</span></label>
-            <button class="btn btn-primary btn-block" type="submit">احصل على بطاقتي</button>
-          </form>
+          ${seg('jmode',[['new','حساب جديد'],['login','لدي بطاقة']],'new')}
+          <div id="jfHost"></div>
         </div>
         <p class="tiny muted center">مدعوم من <a href="#/" class="link">محلي</a> · بدون تطبيق، البطاقة تُحفظ في Google Wallet</p>
       </div></div>`;
-    $('#jf',root).onsubmit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
-      const phone=fd.get('phone').replace(/\s/g,'');
+    const local=!S.cloud && S.user && S.business.slug===slug;
+    const phoneField=`<div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" autocomplete="tel-national"></div></div>`;
+    const pwField=(m)=>`<div class="field"><label>كلمة المرور</label><input class="input ltr" style="text-align:left" name="password" type="password" required minlength="6" autocomplete="${m==='new'?'new-password':'current-password'}" placeholder="6 أحرف على الأقل"><span class="hint">${m==='new'?'تستخدمها لفتح بطاقتك من أي جهاز.':''}</span></div>`;
+    const formHTML=m=>m==='new'?`<form id="jf" class="stack">
+        <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
+        <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
+        ${phoneField}${pwField('new')}
+        <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري — لهدية عيد ميلادك)</span></label><input class="input" name="birthday" type="date"></div>
+        <label class="check-row"><input type="checkbox" required><span>أوافق على <a class="link" href="#/privacy">سياسة الخصوصية</a> وعلى استلام إشعارات البرنامج على بطاقتي.</span></label>
+        <button class="btn btn-primary btn-block" type="submit">احصل على بطاقتي</button></form>`
+      :`<form id="jf" class="stack">${phoneField}${pwField('login')}<button class="btn btn-primary btn-block" type="submit">فتح بطاقتي</button></form>`;
+    let mode='new';
+    const draw=()=>{ $('#jfHost',root).innerHTML=formHTML(mode); $('#jf',root).onsubmit=submit; };
+    const submit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
+      const phone=fd.get('phone').replace(/\s/g,''), pw=fd.get('password');
       try{
         let code;
-        if(!S.cloud && S.user && S.business.slug===slug){
+        if(local){
           const dup=S.customers.find(c=>c.phone===phone&&c.cc===fd.get('cc'));
+          if(mode==='login'&&!dup) throw new Error('wrong_password');
           code=(dup||await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc:fd.get('cc'),birthday:fd.get('birthday'),source:'qr'})).code;
         }else{
-          const {data,error}=await SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:fd.get('birthday')||null});
-          if(error) throw error; code=data.code;
+          const {data,error}=mode==='new'
+            ? await SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:fd.get('birthday')||null,p_password:pw})
+            : await SB.rpc('member_login',{p_slug:slug,p_cc:fd.get('cc'),p_phone:phone,p_password:pw});
+          if(error) throw error;
+          if(data.error) throw new Error(data.error);
+          code=data.code;
         }
         localStorage.setItem(memberKey(slug),code);
         go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`);
       }catch(err){ btn.disabled=false; toast(errMsg(err)); } };
+    bindSeg(root,'jmode',v=>{ mode=v; draw(); });
+    draw();
   }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
 }}));
 
@@ -1258,10 +1327,17 @@ route('join/done',(q,slug)=>({html:loadingView,async mount(root){
         <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
         <p class="tiny muted center">احتفظ بهذه الصفحة: يمكنك فتحها من نفس الرابط في أي وقت.</p>
       </div></div>`;
-    $('#gw',root).onclick=()=>openSheet('Google Wallet',`
-      <div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>الإضافة المباشرة قيد التفعيل</b>
-      <span>ربط Google Wallet بانتظار موافقة Google على حساب الناشر. بعد التفعيل يضيف هذا الزر البطاقة مباشرة، وتتحدّث تلقائياً مع كل ختم.</span></div>`,
-      `<button class="btn btn-primary" data-close-sheet>حسناً</button>`);
+    $('#gw',root).onclick=async()=>{
+      const btn=$('#gw',root); btn.disabled=true;
+      const r=await callWallet('save-link',{code:card.code});
+      btn.disabled=false;
+      if(r.url){ location.href=r.url; return; }
+      if(r.error==='wallet_not_configured'||r.error==='offline'||!r.error||(!S.cloud&&S.user)){
+        openSheet('Google Wallet',`<div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>الإضافة المباشرة قيد التفعيل</b>
+          <span>ربط Google Wallet بانتظار التفعيل. احتفظ بهذه الصفحة: تبقى بطاقتك فيها، ويمكنك إضافتها لمحفظتك فور التفعيل.</span></div>`,
+          `<button class="btn btn-primary" data-close-sheet>حسناً</button>`);
+      }else toast('تعذّر إنشاء رابط المحفظة، حاول لاحقاً');
+    };
   }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
 }}));
 

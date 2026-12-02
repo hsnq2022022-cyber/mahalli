@@ -1,0 +1,195 @@
+// Google Wallet bridge for MAHALLI.
+//   save-link  (public)        { code, site }                       -> { url }   "Add to Google Wallet" link for one member
+//   update     (merchant JWT)  { customer_id }                      -> pushes the new balance to the member's pass
+//   message    (merchant JWT)  { customer_ids[], header, body }     -> text + notification to each member's pass
+//
+// Required secrets (Supabase Dashboard -> Edge Functions -> Secrets):
+//   GOOGLE_WALLET_ISSUER_ID       e.g. 3388000000012345678
+//   GOOGLE_SERVICE_ACCOUNT_JSON   the full service-account key JSON (must be a Developer in Google Pay & Wallet Console)
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+
+const SB_URL = Deno.env.get('SUPABASE_URL')!;
+const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const ISSUER = Deno.env.get('GOOGLE_WALLET_ISSUER_ID');
+const admin = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
+
+/* ---------- Google auth ---------- */
+const enc = new TextEncoder();
+const b64u = (d: Uint8Array | string) => {
+  const bytes = typeof d === 'string' ? enc.encode(d) : d;
+  let s = ''; for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+async function signJwt(claims: Record<string, unknown>, sa: any): Promise<string> {
+  const pem = String(sa.private_key).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const body = b64u(JSON.stringify(claims));
+  const sig = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(`${head}.${body}`)));
+  return `${head}.${body}.${b64u(sig)}`;
+}
+let tokenCache: { token: string; exp: number } | null = null;
+async function accessToken(sa: any): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  if (tokenCache && tokenCache.exp - 60 > now) return tokenCache.token;
+  const assertion = await signJwt({
+    iss: sa.client_email, scope: 'https://www.googleapis.com/auth/wallet_object.issuer',
+    aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
+  }, sa);
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error('google token: ' + JSON.stringify(j));
+  tokenCache = { token: j.access_token, exp: now + (j.expires_in ?? 3600) };
+  return tokenCache.token;
+}
+async function gfetch(sa: any, method: string, path: string, body?: unknown) {
+  const token = await accessToken(sa);
+  return fetch(`https://walletobjects.googleapis.com/walletobjects/v1/${path}`, {
+    method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+/* ---------- pass builders ---------- */
+const classId = (biz: any) => `${ISSUER}.mahalli_${String(biz.id).replace(/-/g, '')}`;
+const objectId = (code: string) => `${ISSUER}.${code}`;
+
+async function loadBusinessBundle(businessId: string) {
+  const [b, p, d, br] = await Promise.all([
+    admin.from('businesses').select('*').eq('id', businessId).single(),
+    admin.from('programs').select('*').eq('business_id', businessId).single(),
+    admin.from('card_designs').select('*').eq('business_id', businessId).single(),
+    admin.from('branches').select('lat,lng').eq('business_id', businessId).eq('active', true).eq('nearby', true)
+      .not('lat', 'is', null).not('lng', 'is', null).limit(10),
+  ]);
+  for (const r of [b, p, d, br]) if (r.error) throw r.error;
+  return { biz: b.data, program: p.data, design: d.data, branches: br.data ?? [] };
+}
+
+async function ensureClass(sa: any, bundle: any, site: string) {
+  const { biz, design } = bundle;
+  const logo = design.logo_url || `${site}/icon-512.png`;
+  const cls: any = {
+    id: classId(biz), issuerName: biz.name, programName: biz.name,
+    programLogo: { sourceUri: { uri: logo }, contentDescription: { defaultValue: { language: 'ar', value: biz.name } } },
+    hexBackgroundColor: design.bg, countryCode: biz.country,
+  };
+  const r = await gfetch(sa, 'POST', 'loyaltyClass', { ...cls, reviewStatus: 'UNDER_REVIEW' });
+  if (r.status === 409) {
+    const u = await gfetch(sa, 'PATCH', `loyaltyClass/${cls.id}`, cls);
+    if (!u.ok) throw new Error('class update: ' + (await u.text()));
+  } else if (!r.ok) throw new Error('class create: ' + (await r.text()));
+}
+
+function buildObject(c: any, bundle: any) {
+  const { biz, program, branches } = bundle;
+  const left = Math.max(0, program.required - c.balance);
+  const isPoints = program.type === 'points';
+  const obj: any = {
+    id: objectId(c.code), classId: classId(biz), state: 'ACTIVE',
+    accountId: c.code, accountName: `${c.first_name} ${c.last_name}`.trim(),
+    loyaltyPoints: {
+      label: isPoints ? 'النقاط' : 'الأختام',
+      balance: isPoints ? { int: c.balance } : { string: `${c.balance}/${program.required}` },
+    },
+    barcode: { type: 'QR_CODE', value: c.code, alternateText: c.code },
+    textModulesData: [
+      { id: 'next', header: 'المكافأة القادمة', body: c.rewards > 0 ? `${c.rewards} مكافأة جاهزة 🎉` : `${left} متبقية` },
+      { id: 'reward', header: 'المكافأة', body: program.reward_name || 'صنف مجاني' },
+    ],
+  };
+  if (branches.length) obj.merchantLocations = branches.map((b: any) => ({ latitude: b.lat, longitude: b.lng }));
+  return obj;
+}
+
+async function requireUser(req: Request) {
+  const auth = req.headers.get('Authorization') || '';
+  const client = createClient(SB_URL, ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+  const { data } = await client.auth.getUser();
+  return data?.user ? client : null;
+}
+
+/* ---------- handler ---------- */
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  try {
+    const raw = Deno.env.get('GOOGLE_SERVICE_ACCOUNT_JSON');
+    let sa: any = null;
+    try { sa = raw ? JSON.parse(raw) : null; } catch { sa = null; }
+    if (!ISSUER || !sa?.private_key || !sa?.client_email) return json({ error: 'wallet_not_configured' }, 503);
+
+    const body = await req.json().catch(() => ({}));
+
+    if (body.action === 'save-link') {
+      const code = String(body.code || '').toUpperCase();
+      const site = String(body.site || '').replace(/\/+$/, '');
+      if (!/^M-[A-Z0-9]{8,10}$/.test(code) || !/^https:\/\/[^/]+/.test(site)) return json({ error: 'bad_request' }, 400);
+      const { data: c } = await admin.from('customers').select('*').eq('code', code).maybeSingle();
+      if (!c) return json({ error: 'not_found' }, 404);
+      const bundle = await loadBusinessBundle(c.business_id);
+      if (bundle.program.status !== 'active') return json({ error: 'not_found' }, 404);
+      await ensureClass(sa, bundle, site);
+      const now = Math.floor(Date.now() / 1000);
+      const jwt = await signJwt({
+        iss: sa.client_email, aud: 'google', typ: 'savetowallet', iat: now,
+        origins: [new URL(site).origin], payload: { loyaltyObjects: [buildObject(c, bundle)] },
+      }, sa);
+      await admin.from('customers').update({ wallet_issued_at: new Date().toISOString() }).eq('id', c.id);
+      return json({ url: `https://pay.google.com/gp/v/save/${jwt}` });
+    }
+
+    const user = await requireUser(req);
+    if (!user) return json({ error: 'unauthorized' }, 401);
+
+    if (body.action === 'update') {
+      const { data: c } = await user.from('customers').select('*').eq('id', body.customer_id).maybeSingle();   // RLS: members only
+      if (!c) return json({ error: 'not_found' }, 404);
+      const bundle = await loadBusinessBundle(c.business_id);
+      const obj = buildObject(c, bundle);
+      const r = await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
+      if (r.status === 404) return json({ status: 'not_in_wallet' });
+      if (!r.ok) return json({ error: 'google', detail: await r.text() }, 502);
+      return json({ status: 'updated' });
+    }
+
+    if (body.action === 'message') {
+      const ids: string[] = Array.isArray(body.customer_ids) ? body.customer_ids.slice(0, 1000) : [];
+      const header = String(body.header || '').slice(0, 60);
+      const text = String(body.body || '').slice(0, 180);
+      if (!ids.length || !header || !text) return json({ error: 'bad_request' }, 400);
+      const { data: rows } = await user.from('customers').select('id,code,business_id').in('id', ids);   // RLS-filtered
+      const result = { sent: 0, not_in_wallet: 0, failed: 0 };
+      const queue = [...(rows ?? [])];
+      const worker = async () => {
+        for (let c = queue.pop(); c; c = queue.pop()) {
+          try {
+            const r = await gfetch(sa, 'POST', `loyaltyObject/${objectId(c.code)}/addMessage`,
+              { message: { header, body: text, messageType: 'TEXT_AND_NOTIFY' } });
+            if (r.ok) result.sent++; else if (r.status === 404) result.not_in_wallet++; else result.failed++;
+          } catch { result.failed++; }
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+      return json(result);
+    }
+
+    return json({ error: 'unknown_action' }, 400);
+  } catch (e) {
+    console.error(e);
+    return json({ error: 'internal' }, 500);
+  }
+});
