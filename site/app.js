@@ -9,8 +9,7 @@
 /* ---------- config ---------- */
 const CONFIG = {
   appName: 'محلي',
-  // TODO: replace with the real support address before submitting for review
-  supportEmail: 'support@your-domain.com',
+  supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
   freeCustomers: 25,
 };
 
@@ -522,7 +521,7 @@ route('',()=>{
         <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">ابدأ الآن</a>
       </div>
     </div>
-    <footer class="footer"><a href="#/privacy">سياسة الخصوصية</a><a href="#/terms">الشروط والأحكام</a><a href="mailto:${CONFIG.supportEmail}">تواصل معنا</a><span>© ${new Date().getFullYear()} محلي</span></footer>
+    <footer class="footer"><a href="privacy.html">سياسة الخصوصية</a><a href="terms.html">الشروط والأحكام</a><a href="mailto:${CONFIG.supportEmail}">تواصل معنا</a><span>© ${new Date().getFullYear()} محلي</span></footer>
   </div>`;
   return {html, mount(root){
     const demoDesign={shape:'stamps',bg:'#6B3F26',fg:'#FFF6EC',accent:'#F2C894',emoji:'☕',logo:null};
@@ -916,7 +915,7 @@ route('app/campaigns',()=>{
     $('#aud',root).onchange=e=>{st.aud=e.target.value; cnt(); valid(); if(st.aud==='custom') pick();};
     $('#ctext',root).oninput=e=>{ $('#pv',root).textContent=e.target.value||'نص حملتك يظهر هنا.'; valid(); };
     bindSeg(root,'when',v=>{st.when=v;$('#whenAt',root).hidden=v!=='later';valid();});
-    $('#whenAt',root).oninput=valid;
+    const whenAt=$('#whenAt',root); if(whenAt) whenAt.oninput=valid;
     $('#sendC',root).onclick=async()=>{
       const list=recips(), n=list.length, text=$('#ctext',root).value.trim(), name=$('#cname',root).value.trim();
       const btn=$('#sendC',root); let rec={id:uid(),name,text,audience:st.aud,count:n,at:Date.now(),scheduled:null};
@@ -1327,6 +1326,8 @@ route('join/done',(q,slug)=>({html:loadingView,async mount(root){
         <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
         <p class="tiny muted center">احتفظ بهذه الصفحة: يمكنك فتحها من نفس الرابط في أي وقت.</p>
       </div></div>`;
+    // use the official button artwork when it has been added at assets/google-wallet-button.svg
+    const art=new Image(); art.onload=()=>{ const g=$('#gw',root); if(g){ g.classList.add('gw-official'); g.innerHTML='<img src="assets/google-wallet-button.svg" alt="Add to Google Wallet">'; } }; art.src='assets/google-wallet-button.svg';
     $('#gw',root).onclick=async()=>{
       const btn=$('#gw',root); btn.disabled=true;
       const r=await callWallet('save-link',{code:card.code});

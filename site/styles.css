@@ -419,3 +419,12 @@ button.li:hover,a.li:hover{background:var(--glass)}
 .gap-6{gap:6px}
 .stack{display:flex;flex-direction:column;gap:12px}
 .stack-sm{display:flex;flex-direction:column;gap:8px}
+
+/* static legal pages */
+body.legal-page{padding:32px 20px}
+.legal{max-width:720px;margin:auto;display:flex;flex-direction:column;gap:20px}
+.legal .brand{align-self:flex-start;color:inherit}
+.legal-nav{display:flex;flex-wrap:wrap;gap:8px 20px;border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:var(--powder)}
+.legal-nav a:hover{color:var(--ice-hi)}
+.gw-btn.gw-official{background:none;border:0;padding:0;min-height:0;border-radius:0}
+.gw-btn.gw-official img{height:52px;width:auto;max-width:100%}
