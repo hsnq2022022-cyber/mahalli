@@ -1,0 +1,172 @@
+# Operations runbook (pre-launch remediation F-02 … F-07)
+
+Everything below that changes production needs the owner's explicit approval first.
+
+## Deployment order (when approved)
+1. Migrations, in order. They are tested locally only: `supabase/tests/ops_reliability.sh` and
+   `supabase/tests/loyalty_reliability.sh`.
+   1. `20261203100000_ops_worker_runs_cron_ticks.sql`: run records and cron ticks. **Repoints the existing cron
+      job** to `run_due_tick()`.
+   2. `20261203110000_campaign_delivery_recovery.sql`: per-recipient campaign state and leases.
+   3. `20261203120000_ops_monitoring_alerts.sql`: alerts, backup log, `ops_settings`. **Adds cron job**
+      `mahalli-ops-check`.
+   4. `20261203130000_join_captcha_gate.sql`: `join_program` refactor plus the verified path. The behaviour is
+      unchanged while `captcha_required = false`.
+2. Deploy Edge Function `wallet` (files `index.ts`, `wallet_sync.ts`, `campaigns.ts`; `verify_jwt=false`).
+   - The new worker needs migrations 1 and 2.
+   - Between steps 1 and 2, the old worker (v11) still runs and its ticks are classified correctly. Campaigns it
+     leaves in `sending` are closed as `interrupted`, not resent.
+3. Optional, only with the CAPTCHA plan below: deploy Edge Function `join` (`index.ts`, `captcha.ts`,
+   `validate.ts`; `verify_jwt=false`).
+4. Smoke tests:
+   - `select public.run_due_tick();` and, after about 10 seconds, `select public.ops_classify_ticks();`. The latest
+     row in `ops_cron_ticks` must be `ok` or `empty`, with a matching `ops_worker_runs` row.
+   - `select public.ops_check();` must return `{"open": n, ...}`. Expected open alerts: `backup.stale` until
+     backups run.
+
+Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist), then
+`select cron.schedule('mahalli-run-due-campaigns','*/5 * * * *', $$<previous command>$$);`. The new tables can stay.
+
+## F-05: cron and worker status
+- Layers:
+  - pg_cron only queues the request; "succeeded" in `cron.job_run_details` means queued.
+  - pg_net waits up to 155 s (before: 5 s default).
+  - The worker stops starting new work after 100 s (`RUN_DUE_BUDGET_MS`, max 120 s), inside the 150 s wall-clock
+    limit of the Free plan. Remaining cards and campaigns are released for the next run, without counting an
+    attempt.
+- Truth sources:
+  - `ops_cron_ticks.outcome`: `ok | empty | partial | skipped | failed | non_2xx | timeout | http_error |
+    no_response | enqueue_failed`.
+  - `ops_worker_runs`: `running | ok | partial | failed | abandoned`.
+- Overlap: `worker_run_begin` admits one run at a time. A second call answers `{"status":"busy"}`, recorded as
+  `skipped`. A run killed by the platform becomes `abandoned` after 7 minutes.
+- Useful queries:
+  - `select outcome, count(*) from ops_cron_ticks where created_at > now() - interval '1 day' group by 1;`
+  - `select * from ops_worker_runs order by started_at desc limit 20;`
+
+## F-06: campaign recovery
+- States per recipient (`campaign_deliveries`): `pending → sending → sent | not_in_wallet | failed | unknown`.
+- `unknown`: Google may have delivered it (timeout, worker killed). It is **never resent automatically**.
+- A campaign whose lease expires is resumed by the next run. Only `pending` recipients are sent. After 5 claims it
+  is closed with what was delivered.
+- Campaigns left in `sending` by the old worker (no lease owner) are closed after 30 minutes as `failed`, with
+  `outcome='interrupted'`. They raise the `campaign.interrupted` alert for a person to decide.
+- Manual review: `select id, business_id, status, outcome, recipients, failed, last_error from campaigns where outcome in ('partial','interrupted') order by finished_at desc;`.
+  Resending a campaign to `unknown` recipients is a human decision. Create a new campaign for exactly those
+  customers if wanted.
+- The merchant UI is unchanged. Final status stays `sent` or `failed`, and `recipients`/`delivered`/`failed` keep
+  their old meaning.
+
+## F-07: alerts
+- `ops_check()` runs every 10 minutes and keeps one row per alert key in `ops_alerts`
+  (open → resolved, with occurrences and timestamps).
+
+| key | severity | condition |
+|---|---|---|
+| `cron.run_due.failing` | critical | 2 of the last 3 ticks failed (timeout, non-2xx, http error, no response, enqueue failure, failed) |
+| `cron.run_due.partial` | warning | the last 3 ticks were all partial |
+| `cron.run_due.missing` | critical | no tick for 20 minutes (job stopped) |
+| `worker.run_due.failed` | warning | at least 2 runs failed or were killed within an hour |
+| `wallet.google_auth` | critical | Google refused the credentials in the last 3 runs |
+| `wallet.sync_failing` | warning | cards with at least 5 failed updates (detail: error categories) |
+| `wallet.sync_given_up` | warning | cards at the 20-attempt cap |
+| `campaign.stuck` | warning | sending without progress for 15 minutes (campaign ids) |
+| `campaign.interrupted` | warning | closed as interrupted in the last 7 days |
+| `registration.spike:<business>` | warning | at least 40 QR sign-ups for one shop in an hour (cap 60) |
+| `registration.global_spike` | warning | at least 300 QR sign-ups in an hour across all shops |
+| `backup.stale` | warning | no verified backup in 26 h |
+| `backup.failed` | critical | the latest backup run failed |
+
+- Delivery:
+  - The JSON webhook URL comes from Vault, name `mahalli_alert_webhook`. Without it, nothing is sent and
+    `select * from ops_alerts where state='open'` is the dashboard.
+  - A message is sent when an alert opens, again every 6 h while it stays open (`ops_settings.alert_renotify_hours`),
+    and once when it resolves.
+  - Payload: `source, key, category, severity, state, message, detail, first_seen, last_seen, occurrences`. No
+    customer names or phones, no secrets.
+  - Delivery is queued through pg_net and its failure never affects anything else. It is fire-and-forget, so a
+    receiver outage loses that message; the alert stays visible in the table.
+- Setup (owner, manual):
+  1. Create a receiver that accepts a JSON POST over https. Examples: a Slack incoming webhook (via a relay),
+     Discord, or a small Supabase Edge Function that forwards to Telegram or e-mail.
+  2. `select vault.create_secret('<https url>', 'mahalli_alert_webhook');`
+  3. Wait for the next check, or run `select public.ops_check();`. Open alerts are delivered once.
+- Silence everything temporarily: `update ops_settings set value='false' where key='alerts_enabled';`.
+
+## F-02: merchant e-mail (manual checks; this session cannot read Auth settings: Management API 401)
+The code side was reviewed:
+- Sign-up and team sign-up use `emailRedirectTo = <site>/`.
+- Password reset uses `resetPasswordForEmail(..., {redirectTo: <site>/})`, PKCE flow.
+- "Email not confirmed" and e-mail rate-limit errors have messages.
+
+Nothing in the code can make e-mail delivery work; it is configuration. In the Supabase dashboard:
+1. Authentication → Emails → **SMTP Settings: enable custom SMTP.** Without it, Supabase's built-in sender only
+   delivers to the project team's own addresses and at a few messages per hour, so real merchants never receive
+   the confirmation e-mail. Use Resend, Brevo, Amazon SES or Postmark, with a verified sender domain (SPF/DKIM).
+2. Authentication → URL Configuration:
+   - Site URL = `https://hsnq2022022-cyber.github.io/walla-qr/`.
+   - Redirect URLs include exactly that URL (and the custom domain if one is added later).
+3. Authentication → Sign In / Providers → Email: "Confirm email" **ON** (do not disable it). Keep "Secure email
+   change" ON. Set a minimum password length of 8 or more.
+4. Authentication → Rate Limits: raise "emails sent per hour" to match the SMTP provider's quota.
+5. Authentication → Attack Protection: enable leaked-password protection (also audit F-18).
+6. Tests, with an address outside the project team:
+   - (a) sign up and receive the e-mail, open the link on the same browser and land signed in;
+   - (b) open the link on another device: the account is confirmed, but there is no session there because of
+     PKCE, so sign in manually;
+   - (c) open the same link twice: the second time Supabase reports it as invalid;
+   - (d) open the link after it expires (default 24 h);
+   - (e) "Forgot password": open the e-mail in the same browser within an hour, then set a new password;
+   - (f) request more e-mails than the rate limit allows and see the rate-limit message.
+
+Known code gap (not changed, needs UI approval): when Supabase redirects back with
+`?error=access_denied&error_code=otp_expired` (an expired or reused link), or a PKCE code from another browser
+cannot be exchanged, the page shows the landing page without explaining why. Proposed fix: on boot, read
+`error_code` from the query or hash, show one toast (two new i18n keys: link expired or invalid / link opened on
+another device, sign in), and clean the URL. That adds visible text, so it waits for approval.
+
+## F-03: Google Wallet production readiness (external; nothing to fix in code)
+Verified in code and production:
+- Class id `<issuer>.mahalli_<business uuid without dashes>`.
+- Object id `<issuer>.<customer code>`.
+- Save link signed with the service account (RS256), `origins` = the site origin.
+- Class created with `reviewStatus: UNDER_REVIEW`.
+- Updates are PATCHed by the reliable worker.
+- In production the service account obtains an access token (run-due preflight `aborted:false`).
+
+Owner actions in the Google Pay & Wallet Console (issuer `3388000000023248724`):
+1. Complete the business profile (name, address, website, logo) and accept the terms.
+2. Request **publishing access** for the Generic/Loyalty API ("Request publishing access"). Approval moves the
+   issuer from demo to live. Until then, only test accounts listed in the console can save cards.
+3. Confirm the service account is listed under Users with the Developer role.
+4. After approval, run the real-card test on Android (Google Wallet installed), with a real customer created in a
+   test shop:
+   - join via the QR code → "Add to Google Wallet" → the card appears with the shop name, logo and colour;
+   - stamp it, and the card updates within 5 minutes (worker) or at once (`update` action);
+   - reach a reward: the "reward ready" text appears and the expiry date is shown;
+   - redeem it, and the card updates;
+   - send a campaign: a notification arrives exactly once;
+   - delete the customer: further updates stop and no error loop appears in `ops_alerts`.
+5. Only after step 4 passes may Wallet be called production-ready.
+
+## F-04: CAPTCHA (prepared, not active)
+Server side is ready and tested:
+- Edge Function `join` verifies a Cloudflare Turnstile token with siteverify. The hostname and action are checked;
+  expired and replayed tokens are refused by Cloudflare.
+- If the provider is down, sign-up is still allowed but with a strict 5/h per-IP limit.
+- The per-IP (30/h) and per-shop (60/h) limits are unchanged.
+- `ops_settings.captcha_required` closes the direct anon path when turned on.
+
+Needs approval before it can be switched on (UI change):
+- A Turnstile widget on the sign-up form (Turnstile's "invisible" or "managed" mode can still show a challenge).
+- CSP additions: `script-src https://challenges.cloudflare.com` and `frame-src https://challenges.cloudflare.com`.
+- The page then calls the `join` function instead of `join_program`.
+
+Then:
+1. Cloudflare dashboard → Turnstile → add the site (hostname `hsnq2022022-cyber.github.io`) to get a site key
+   (public) and a secret key.
+2. `supabase secrets set TURNSTILE_SECRET_KEY=...`. Optional: `TURNSTILE_HOSTNAME`.
+3. Deploy `join`, ship the page change, verify sign-ups work.
+4. Only then: `update ops_settings set value='true' where key='captcha_required';`.
+
+Abnormal sign-up activity already raises `registration.*` alerts (F-07), with or without CAPTCHA.

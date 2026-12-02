@@ -1,0 +1,78 @@
+# Daily encrypted, restore-verified backup of the production database (F-01). See docs/BACKUP.md.
+# Inert until configured: scheduled workflows run only from the default branch, and every run fails loudly
+# (instead of pretending) while the secrets/variables below are missing.
+# This repository is PUBLIC: nothing is uploaded as a GitHub artifact and the scripts print no data.
+#   secrets.BACKUP_DB_URL                    session-pooler connection string (read access is enough for the dump;
+#                                            recording the result calls public.ops_record_backup)
+#   secrets.BACKUP_S3_ACCESS_KEY_ID / secrets.BACKUP_S3_SECRET_ACCESS_KEY   write-only key for the backup bucket
+#   vars.BACKUP_AGE_RECIPIENT                age public key (the private key stays offline with the owner)
+#   vars.BACKUP_S3_ENDPOINT / vars.BACKUP_S3_BUCKET   S3-compatible storage (Cloudflare R2, Backblaze B2, AWS S3)
+name: Database backup
+
+on:
+  schedule:
+    - cron: '41 1 * * *'   # daily, 04:41 Baghdad time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.repository == 'hsnq2022022-cyber/walla-qr'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      scratch:   # throwaway server, only used to prove the backup restores
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: scratch
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      SOURCE_DB_URL: ${{ secrets.BACKUP_DB_URL }}
+      AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+      VERIFY_DB_URL: postgresql://postgres:scratch@localhost:5432/postgres
+      S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+      S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+    steps:
+      - name: Check configuration
+        run: |
+          missing=""
+          for v in SOURCE_DB_URL AGE_RECIPIENT S3_ENDPOINT S3_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then echo "::error::backup is not configured (missing:$missing). See docs/BACKUP.md"; exit 1; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install PostgreSQL 17 client and age
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 age jq >/dev/null
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Dump, verify by restoring, encrypt
+        run: ops/backup/backup.sh "$RUNNER_TEMP/backup"
+      - name: Upload encrypted files
+        run: aws s3 cp "$RUNNER_TEMP/backup/" "s3://$S3_BUCKET/mahalli/" --recursive --endpoint-url "$S3_ENDPOINT" --only-show-errors
+      - name: Record success
+        run: |
+          det=$(jq -c '{stamp:.created_at, restore_verified, tables:(.data.counts|length), rows:([.data.counts[]]|add), sha256_public:.files.public.sha256}' "$RUNNER_TEMP"/backup/*-manifest.json)
+          psql "$SOURCE_DB_URL" -XqtA -v ON_ERROR_STOP=1 -v det="$det" >/dev/null <<<"select public.ops_record_backup('ok', 'logical', :'det'::jsonb);"
+      - name: Record failure
+        if: failure()
+        run: |
+          [ -n "$SOURCE_DB_URL" ] || exit 0
+          psql "$SOURCE_DB_URL" -XqtA >/dev/null <<<"select public.ops_record_backup('failed', 'logical', '{\"run\":\"${{ github.run_id }}\"}'::jsonb);" || true
+      - name: Remove local copies
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup"

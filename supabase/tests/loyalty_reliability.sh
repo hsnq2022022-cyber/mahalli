@@ -18,6 +18,7 @@ NEW3=supabase/migrations/20261202320000_report_returning_excludes_deleted.sql
 # 1) everything BEFORE this work (production state)
 for f in supabase/migrations/*.sql; do
   case $f in *logos_select*|$NEW1|$NEW2|$NEW3) continue;; esac
+  [[ "$f" > "$NEW3" ]] && continue   # later migrations are applied after this work (below)
   Q -f "$f" >/dev/null 2>&1 || { echo "FAIL  migration $f"; exit 1; }
 done
 O=00000000-0000-4000-8000-0000000000a1; X=00000000-0000-4000-8000-0000000000d4
@@ -42,6 +43,12 @@ check "migration keeps every balance/reward/redeemed/earned counter" "$(Q -c "$S
 check "migration keeps every reward grant" "$(Q -c "$SNAPG")" "$beforeg"
 check "migration keeps every existing event" "$(Q -c "select count(*) from events")" "$beforee"
 Q -f $NEW1 >/dev/null 2>/tmp/rerun.err && Q -f $NEW2 >/dev/null 2>>/tmp/rerun.err && Q -f $NEW3 >/dev/null 2>>/tmp/rerun.err; check "migrations re-run cleanly (idempotent DDL)" "$?" "0"; [ -s /tmp/rerun.err ] && grep -i error /tmp/rerun.err | head -2
+# everything that came after this work (ops / campaigns / join gate) must apply on top and keep all of the below green
+later=0; for f in supabase/migrations/*.sql; do
+  [[ "$f" > "$NEW3" ]] || continue
+  Q -f "$f" >/dev/null 2>/tmp/later.err || { later=1; echo "      $f: $(grep -i error /tmp/later.err | head -1)"; }
+done
+check "later migrations apply on top of the loyalty engine" "$later" "0"
 
 AS="select set_config('request.jwt.claim.sub','$O',false);"
 C4=$(Q -c "select id from customers where first_name='C4'"); C5=$(Q -c "select id from customers where first_name='C5'"); C6=$(Q -c "select id from customers where first_name='C6'")

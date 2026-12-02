@@ -7,6 +7,7 @@
 //   other / timeout / network error -> failed(id, reason)  kept pending, retried with backoff
 //   AuthError (Google token refused or unreachable BEFORE any card request) -> global failure: nothing is
 //            claimed (preflight) or the claimed cards are released, and NO attempt is counted for any card
+//   deadline() true before a card -> stop: that card and the rest are released (no attempt counted), deadline: true
 // Error texts are generic on purpose (no Google response bodies, no credentials).
 
 export class AuthError extends Error { constructor(msg = 'google_auth') { super(msg); this.name = 'AuthError'; } }
@@ -19,8 +20,11 @@ export type SyncDeps = {
   failed(id: string, reason: string): Promise<void>;
   release?(id: string): Promise<void>;
   preflight?(): Promise<void>;
+  deadline?(): boolean;
 };
-export type SyncResult = { claimed: number; synced: number; not_in_wallet: number; failed: number; aborted: boolean; auth_error?: boolean };
+export type SyncResult = {
+  claimed: number; synced: number; not_in_wallet: number; failed: number; aborted: boolean; auth_error?: boolean; deadline?: boolean;
+};
 
 export const reasonOf = (e: unknown): string =>
   e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : 'network_error';
@@ -34,6 +38,10 @@ export async function syncPendingCards(d: SyncDeps, limit = 100): Promise<SyncRe
   res.claimed = claims.length;
   for (let i = 0; i < claims.length; i++) {
     const cl = claims[i];
+    if (d.deadline && d.deadline()) {   // out of time: give the rest back untouched
+      for (const rest of claims.slice(i)) if (d.release) await d.release(rest.id);
+      return { ...res, deadline: true };
+    }
     let status: number;
     try {
       const c = await d.loadCustomer(cl.id);

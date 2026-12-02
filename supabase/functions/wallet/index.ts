@@ -9,6 +9,7 @@
 //   GOOGLE_SERVICE_ACCOUNT_JSON   the full service-account key JSON (must be a Developer in Google Pay & Wallet Console)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { AuthError, syncPendingCards } from './wallet_sync.ts';
+import { runCampaigns, runStatus } from './campaigns.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': new URL((Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr')).origin,
@@ -24,6 +25,9 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const ISSUER = Deno.env.get('GOOGLE_WALLET_ISSUER_ID');
 const admin = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
+// run-due must finish well inside the platform's wall-clock limit (150 s on the free plan) and the
+// cron's HTTP timeout (155 s, see run_due_tick): stop starting new work after this budget.
+const RUN_BUDGET_MS = Math.min(Math.max(Number(Deno.env.get('RUN_DUE_BUDGET_MS')) || 100_000, 10_000), 120_000);
 // The public origin is fixed on the server: a caller can never choose logo URLs or JWT origins.
 const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr').replace(/\/+$/, '');
 
@@ -189,40 +193,67 @@ Deno.serve(async (req) => {
     if (body.action === 'run-due') {   // called by pg_cron/pg_net with the shared secret; never by browsers
       const { data: okSecret } = await admin.rpc('verify_cron_secret', { p: req.headers.get('x-cron-secret') || '' });
       if (okSecret !== true) return json({ error: 'unauthorized' }, 401);
-      const { data: due, error: dueErr } = await admin.rpc('claim_due_campaigns', { p_limit: 20 });
-      if (dueErr) return json({ error: 'internal' }, 500);
-      let done = 0;
-      for (const c of due ?? []) {
-        try {
-          const { data: rows } = await admin.from('customers').select('id,code').eq('business_id', c.business_id).in('id', (c.customer_ids ?? []).slice(0, 1000));
-          const { data: biz } = await admin.from('businesses').select('name').eq('id', c.business_id).single();
-          const r = await sendMessages(sa, rows ?? [], String(biz?.name || '').slice(0, 60), String(c.text).slice(0, 180));
-          await admin.from('campaigns').update({ status: 'sent', recipients: r.sent, delivered: r.sent, failed: r.failed }).eq('id', c.id);
-          done++;
-        } catch (e) {
-          console.error(e);
-          await admin.from('campaigns').update({ status: 'failed' }).eq('id', c.id);
-        }
-      }
+      // one run at a time; every run is recorded with its real outcome (ops_worker_runs)
+      const { data: runId, error: beginErr } = await admin.rpc('worker_run_begin', { p_worker: 'run-due', p_stale_seconds: 420 });
+      if (beginErr) { console.error('run-due begin', beginErr.message); return json({ status: 'failed', error: 'run_begin' }, 500); }
+      if (!runId) return json({ status: 'busy' });
+      const t0 = Date.now();
+      const deadline = () => Date.now() - t0 > RUN_BUDGET_MS;
+      const rpc = async (fn: string, args: Record<string, unknown>) => {
+        const { data, error } = await admin.rpc(fn, args);
+        if (error) throw new Error(`${fn}: ${error.message}`);
+        return data;
+      };
+
+      // scheduled campaigns: per-recipient state, resumable, never resent after an unknown outcome (campaigns.ts)
+      const headers = new Map<string, string>();
+      let campaigns: any;
+      try {
+        campaigns = await runCampaigns({
+          deadline,
+          claim: async (n) => (await rpc('claim_campaigns', { p_owner: runId, p_limit: n, p_lease_seconds: 180 })) ?? [],
+          header: async (bid) => {
+            if (!headers.has(bid)) {
+              const { data: biz } = await admin.from('businesses').select('name').eq('id', bid).single();
+              headers.set(bid, String(biz?.name || '').slice(0, 60));
+            }
+            return headers.get(bid)!;
+          },
+          nextBatch: async (cid, n) => (await rpc('campaign_next_batch', { p_campaign: cid, p_owner: runId, p_limit: n, p_lease_seconds: 180 })) ?? [],
+          send: (r, header, text) => gfetch(sa, 'POST', `loyaltyObject/${objectId(r.code)}/addMessage`,
+            { message: { header, body: String(text).slice(0, 180), messageType: 'TEXT_AND_NOTIFY' } }),
+          record: async (cid, results) => { await rpc('campaign_record', { p_campaign: cid, p_owner: runId, p_results: results }); },
+          finish: async (cid, release, reason) => String(await rpc('campaign_finish', { p_campaign: cid, p_owner: runId, p_release: release, p_reason: reason })),
+        });
+      } catch (e) { console.error('campaigns', e instanceof Error ? e.message : 'error'); campaigns = { error: 'campaigns_unavailable' }; }
+
       // cards whose balance changed (stamps, rewards, expiry): pending until Google confirms (see wallet_sync.ts)
       const bundles = new Map<string, any>();
-      let sync;
+      let wallet: any;
       try {
-        sync = await syncPendingCards({
+        wallet = await syncPendingCards({
+          deadline,
           preflight: async () => { await accessToken(sa); },
           release: async (id) => { await admin.rpc('wallet_sync_release', { p_customer: id }); },
-          claim: async (n) => { const { data, error } = await admin.rpc('claim_wallet_sync', { p_limit: n, p_lease_seconds: 120 }); if (error) throw error; return data ?? []; },
+          claim: async (n) => (await rpc('claim_wallet_sync', { p_limit: n, p_lease_seconds: 120 })) ?? [],
           loadCustomer: async (id) => (await admin.from('customers').select('*').eq('id', id).maybeSingle()).data,
           patch: async (c: any) => {
             if (!bundles.has(c.business_id)) bundles.set(c.business_id, await loadBusinessBundle(c.business_id));
             const obj = buildObject(c, bundles.get(c.business_id), await rewardExpiry(c.id));
             return await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
           },
-          done: async (id, v, note) => { await admin.rpc('wallet_sync_done', { p_customer: id, p_version: v, p_note: note }); },
-          failed: async (id, why) => { await admin.rpc('wallet_sync_failed', { p_customer: id, p_error: why }); },
+          done: async (id, v, note) => { await rpc('wallet_sync_done', { p_customer: id, p_version: v, p_note: note }); },
+          failed: async (id, why) => { await rpc('wallet_sync_failed', { p_customer: id, p_error: why }); },
         }, 100);
-      } catch (e) { console.error('wallet sync', e instanceof Error ? e.message : 'error'); sync = { error: 'sync_unavailable' }; }
-      return json({ status: 'ok', processed: done, wallet: sync });
+      } catch (e) { console.error('wallet sync', e instanceof Error ? e.message : 'error'); wallet = { error: 'sync_unavailable' }; }
+
+      const status = runStatus(campaigns, wallet);
+      const summary = { campaigns, wallet, ms: Date.now() - t0 };
+      try {
+        await admin.rpc('worker_run_end', { p_id: runId, p_status: status, p_summary: summary,
+          p_error: status === 'ok' ? null : [campaigns?.error, wallet?.error].filter(Boolean).join(',') || null });
+      } catch (e) { console.error('run-due end', e instanceof Error ? e.message : 'error'); }
+      return json({ status, run_id: runId, processed: campaigns?.finished ?? 0, campaigns, wallet }, status === 'failed' ? 500 : 200);
     }
 
     const user = await requireUser(req);
