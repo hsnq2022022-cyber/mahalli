@@ -830,7 +830,7 @@ route('app/home',()=>{
   const drifting=S.customers.filter(c=>daysSince(c.lastVisit)>21);
   const pl=planState();
   return {html:`<div class="view">
-    <header class="topbar"><div class="avatar">${esc((S.user?.name||t('r_app_home.8'))[0])}</div>
+    <header class="topbar"><img class="logo-full" style="height:52px" src="assets/logo-full.png" alt="${t('brandHTML.2')}">
       <h1>${t('r_app_home.17')} ${esc(S.user?.name||'')}<span class="sub">${esc(S.business.name)} · ${S.program.status==='active'?t('r_app_home.9'):t('r_app_home.10')}</span></h1>
       <a class="icon-btn" href="#/join/${esc(S.business.slug)}" aria-label="${t('r_app_home.18')}">${icon('eye')}</a>${langToggleHTML()}</header>
     <div class="body with-tabs">
