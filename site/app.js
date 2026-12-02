@@ -177,7 +177,7 @@ function topbar(title,{back,sub,actions='',lang=false}={}){
     ${back?`<a class="icon-btn" href="${back}" aria-label="${t('topbar.1')}">${icon('back')}</a>`:''}
     <h1>${title}${sub?`<span class="sub">${sub}</span>`:''}</h1>${actions}${lang?langToggleHTML():''}</header>`;
 }
-const brandHTML = (small=true)=>`<div class="brand"><div class="mark">${t('brandHTML.1')}</div><div><b>${t('brandHTML.2')}</b>${small&&LANG==='ar'?'<small>MAHALLI</small>':''}</div></div>`;
+const brandHTML = (small=true)=>`<div class="brand"><img class="logo-full" src="assets/logo-full.png" alt="${t('brandHTML.2')} MAHALLI"></div>`;
 
 function bindCounters(root){
   $$('[data-max]',root).forEach(inp=>{
@@ -1629,7 +1629,7 @@ route('app/admin',()=>{
 });
 
 /* ---------- Public: Customer join page ---------- */
-const loadingView = () => `<div class="view"><div class="body" style="justify-content:center;align-items:center"><div class="mark" style="width:56px;height:56px;font-size:30px;border-radius:18px">${t('loadingView.1')}</div></div></div>`;
+const loadingView = () => `<div class="view"><div class="body" style="justify-content:center;align-items:center"><img class="logo-full" style="height:140px" src="assets/logo-full.png" alt=""></div></div>`;
 const unavailableView = (msg,href='#/',label=t('unavailableView.1')) => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>${t('unavailableView.2')}</span><a class="btn btn-primary btn-sm" href="${href}">${label}</a></div></div></div>`;
 const memberKey = slug => 'mahalli:m:'+slug;
 
