@@ -32,7 +32,7 @@ Deno.test('valid token -> ok, normal limits', async () => {
 });
 Deno.test('invalid token -> refused', async () => {
   const r = await verifyTurnstile({ ...base, token: 'forged', fetchFn: fakeCloudflare().fn });
-  eq(r, { ok: false, reason: 'invalid' }); eq(decide(r), { allow: false, strict: false, code: 'captcha_invalid' });
+  eq(r, { ok: false, reason: 'invalid' }); eq(decide(r), { allow: false, strict: false, code: 'captcha_invalid', status: 403 });
 });
 Deno.test('expired token -> refused', async () => {
   const r = await verifyTurnstile({ ...base, token: 'old', fetchFn: fakeCloudflare({ valid: ['good', 'old'] }).fn });
@@ -53,16 +53,22 @@ Deno.test('token for another site or another action -> refused', async () => {
   eq(await verifyTurnstile({ ...base, token: 'good', fetchFn: fakeCloudflare({ hostname: 'evil.example' }).fn }), { ok: false, reason: 'wrong_hostname' });
   eq(await verifyTurnstile({ ...base, token: 'good', fetchFn: fakeCloudflare({ action: 'login' }).fn }), { ok: false, reason: 'wrong_action' });
 });
-Deno.test('provider down / timeout / network / no secret / bad secret -> allowed with the STRICT limit only', async () => {
+Deno.test('provider outage / timeout / network error -> allowed, but only under the STRICT per-IP limit', async () => {
   const cases = [
     await verifyTurnstile({ ...base, token: 'good', fetchFn: fakeCloudflare({ status: 503 }).fn }),
     await verifyTurnstile({ ...base, token: 'good', fetchFn: (() => Promise.reject(new DOMException('t', 'TimeoutError'))) as typeof fetch }),
     await verifyTurnstile({ ...base, token: 'good', fetchFn: (() => Promise.reject(new TypeError('dns'))) as typeof fetch }),
+  ];
+  eq(cases.map((c) => !c.ok && c.reason === 'unavailable' ? c.detail : 'x'), ['provider_error', 'timeout', 'network']);
+  for (const c of cases) eq(decide(c), { allow: true, strict: true });
+});
+Deno.test('OUR misconfiguration (no secret / rejected secret) -> refused with 503, never silently open', async () => {
+  const cases = [
     await verifyTurnstile({ ...base, secret: undefined, token: 'good', fetchFn: fakeCloudflare().fn }),
     await verifyTurnstile({ ...base, secret: 'wrong', token: 'good', fetchFn: fakeCloudflare().fn }),
   ];
-  eq(cases.map((c) => !c.ok && c.reason === 'unavailable' ? c.detail : 'x'), ['provider_error', 'timeout', 'network', 'no_secret', 'misconfigured']);
-  for (const c of cases) eq(decide(c), { allow: true, strict: true });
+  eq(cases.map((c) => !c.ok && c.reason === 'unavailable' ? c.detail : 'x'), ['no_secret', 'misconfigured']);
+  for (const c of cases) eq(decide(c), { allow: false, strict: false, code: 'captcha_unavailable', status: 503 });
 });
 Deno.test('results never contain the token or the secret (safe to log)', async () => {
   const outs = [await verifyTurnstile({ ...base, token: 'good', fetchFn: fakeCloudflare().fn }),
@@ -79,7 +85,10 @@ Deno.test('request validation mirrors the database rules', () => {
 });
 Deno.test('client ip comes from the edge headers and is sanity-checked', () => {
   eq(clientIp(new Headers({ 'cf-connecting-ip': '5.6.7.8', 'x-real-ip': '9.9.9.9' })), '5.6.7.8');
-  eq(clientIp(new Headers({ 'x-real-ip': '2001:db8::1' })), '2001:db8::1');
+  eq(clientIp(new Headers({ 'cf-connecting-ip': '2001:db8::1' })), '2001:db8::1');
+  // headers a client could set itself are never used
+  eq(clientIp(new Headers({ 'x-real-ip': '9.9.9.9' })), null);
+  eq(clientIp(new Headers({ 'x-forwarded-for': '9.9.9.9, 8.8.8.8' })), null);
   eq(clientIp(new Headers({ 'cf-connecting-ip': '<script>' })), null);
   eq(clientIp(new Headers()), null);
 });

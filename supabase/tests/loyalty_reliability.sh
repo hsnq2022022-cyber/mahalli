@@ -157,7 +157,8 @@ for k in 1 2 3 4 5 6; do
   ( psql $H -q -t -A $DB -c "$AS select earn('$C6',1,'$RR');" >/dev/null 2>&1 ) & ( psql $H -q -t -A $DB -c "$AS select resolve_request('$C6','$RR');" > /tmp/race_$k.out 2>&1 ) & wait
   st=$(grep -o '"status": "[a-z]*"' /tmp/race_$k.out | cut -d'"' -f4); b2=$(Q -c "select balance from customers where id='$C6'")
   ev=$(Q -c "select count(*) from events where request_id='$RR'"); tb=$(Q -c "select count(*) from request_tombstones where request_id='$RR'")
-  if [ "$st" = applied ]; then exp="1/0/$((b1+1))"; else exp="0/1/$b1"; fi
+  # the program needs 8 stamps: a stamp that completes the card rolls over (balance 7 -> 0 and a reward), so compare modulo 8
+  if [ "$st" = applied ]; then exp="1/0/$(( (b1+1) % 8 ))"; else exp="0/1/$b1"; fi
   check "race $k (resolve said $st): event/tombstone/balance consistent" "$ev/$tb/$b2" "$exp"
 done
 

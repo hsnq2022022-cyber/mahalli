@@ -26,8 +26,10 @@ export function validJoin(b: unknown): JoinInput | null {
   return { slug, first, last, phone, cc, birthday, password };
 }
 
-// The client's address as seen by Supabase's edge (Cloudflare sets cf-connecting-ip; x-real-ip as fallback).
+// The client's address as seen by Supabase's edge: Cloudflare sets cf-connecting-ip itself and overwrites any value
+// the client sends. Other headers (x-real-ip, x-forwarded-for) are NOT used: if the platform ever passed them through
+// unchanged, a visitor could pick a fresh "address" per request and walk around the per-IP limits.
 export function clientIp(h: Headers): string | null {
-  const v = (h.get('cf-connecting-ip') || h.get('x-real-ip') || '').trim();
+  const v = (h.get('cf-connecting-ip') || '').trim();
   return /^[0-9a-fA-F:.]{3,45}$/.test(v) ? v : null;
 }

@@ -25,9 +25,11 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const ISSUER = Deno.env.get('GOOGLE_WALLET_ISSUER_ID');
 const admin = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
-// run-due must finish well inside the platform's wall-clock limit (150 s on the free plan) and the
-// cron's HTTP timeout (155 s, see run_due_tick): stop starting new work after this budget.
-const RUN_BUDGET_MS = Math.min(Math.max(Number(Deno.env.get('RUN_DUE_BUDGET_MS')) || 100_000, 10_000), 120_000);
+// run-due must finish inside the platform's wall-clock limit (150 s on the free plan) and the cron's HTTP
+// timeout (155 s, see run_due_tick). No new work starts after this budget; what is already running can still take
+// up to ~40 s (a batch of 10 messages, 5 at a time, each with a 10 s token + 10 s request timeout), hence 90 s.
+// Campaigns may use 60 % of it, so Wallet card updates are never starved by a long campaign.
+const RUN_BUDGET_MS = Math.min(Math.max(Number(Deno.env.get('RUN_DUE_BUDGET_MS')) || 90_000, 10_000), 100_000);
 // The public origin is fixed on the server: a caller can never choose logo URLs or JWT origins.
 const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr').replace(/\/+$/, '');
 
@@ -199,6 +201,7 @@ Deno.serve(async (req) => {
       if (!runId) return json({ status: 'busy' });
       const t0 = Date.now();
       const deadline = () => Date.now() - t0 > RUN_BUDGET_MS;
+      const campaignDeadline = () => Date.now() - t0 > RUN_BUDGET_MS * 0.6;
       const rpc = async (fn: string, args: Record<string, unknown>) => {
         const { data, error } = await admin.rpc(fn, args);
         if (error) throw new Error(`${fn}: ${error.message}`);
@@ -210,7 +213,8 @@ Deno.serve(async (req) => {
       let campaigns: any;
       try {
         campaigns = await runCampaigns({
-          deadline,
+          deadline: campaignDeadline,
+          batchSize: 10,
           claim: async (n) => (await rpc('claim_campaigns', { p_owner: runId, p_limit: n, p_lease_seconds: 180 })) ?? [],
           header: async (bid) => {
             if (!headers.has(bid)) {

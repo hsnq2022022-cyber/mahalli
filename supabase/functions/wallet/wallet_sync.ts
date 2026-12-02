@@ -34,6 +34,7 @@ export async function syncPendingCards(d: SyncDeps, limit = 100): Promise<SyncRe
   if (d.preflight) {
     try { await d.preflight(); } catch { return { ...res, aborted: true, auth_error: true }; }   // nothing claimed, nothing counted
   }
+  if (d.deadline && d.deadline()) return { ...res, deadline: true };   // no time left: do not even take leases
   const claims = await d.claim(limit);
   res.claimed = claims.length;
   for (let i = 0; i < claims.length; i++) {

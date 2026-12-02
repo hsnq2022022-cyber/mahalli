@@ -3,7 +3,9 @@
 #
 #   SOURCE_DB_URL=postgresql://...   (Supabase SESSION pooler or direct connection; never the transaction pooler,
 #                                     which cannot share a snapshot)  -- from a secret, never typed into a file
-#   AGE_RECIPIENT=age1...            public key; the matching private key stays offline with the owner
+#   AGE_RECIPIENT=age1...            public key; the matching private key stays offline with the owner. Several keys
+#                                    (separated by spaces or commas) = any one of them can decrypt: use two, so losing one
+#                                    key does not lose every backup
 #   VERIFY_DB_URL=postgresql://...   optional but recommended: throwaway scratch server used to prove the backup restores
 #   RECORD=1                         optional: write the result into public.ops_backup_runs (used by the alerts)
 #   ops/backup/backup.sh <output-dir>
@@ -26,11 +28,24 @@ record() {
   psql "$SOURCE_DB_URL" -XqtA -v ON_ERROR_STOP=1 -v st="$STATUS" -v det="$DETAIL" >/dev/null 2>&1 \
     <<<"select public.ops_record_backup(:'st', 'logical', :'det'::jsonb);" || echo "warning: could not record the backup result"
 }
-finish() { rc=$?; rm -rf "$WORK"; [ $rc -eq 0 ] && STATUS=ok; record; exit $rc; }
+finish() {
+  rc=$?; rm -rf "$WORK"
+  [ $rc -eq 0 ] && STATUS=ok || rm -f "$OUT/$STAMP-"*   # never leave a half-written backup set behind
+  record; exit $rc
+}
 trap finish EXIT
 die() { DETAIL="{\"error\":\"$1\"}"; echo "backup failed: $1" >&2; exit 1; }
 
-case "$AGE_RECIPIENT" in age1*) ;; *) die "AGE_RECIPIENT must be an age public key (age1...)";; esac
+RECIPIENTS=(); for k in ${AGE_RECIPIENT//,/ }; do
+  [[ "$k" =~ ^age1[0-9a-z]{50,}$ ]] || die "AGE_RECIPIENT must contain only age public keys (age1...)"
+  RECIPIENTS+=(-r "$k")
+done
+[ ${#RECIPIENTS[@]} -gt 0 ] || die "AGE_RECIPIENT is empty"
+# the throwaway server used for the restore check must never be the database being backed up
+hostport() { python3 -c 'import sys,urllib.parse as u; p=u.urlsplit(sys.argv[1]); print((p.hostname or "")+":"+str(p.port or 5432))' "$1"; }
+if [ -n "${VERIFY_DB_URL:-}" ] && [ "$(hostport "$VERIFY_DB_URL")" = "$(hostport "$SOURCE_DB_URL")" ]; then
+  die "VERIFY_DB_URL points at the same server as SOURCE_DB_URL"
+fi
 srv=$(psql "$SOURCE_DB_URL" -XtAc "show server_version_num") || die "cannot connect to the source"
 cli=$(pg_dump --version | grep -oE '[0-9]+' | head -1)
 [ "$cli" -ge $((srv / 10000)) ] || die "pg_dump $cli is older than the server ($((srv / 10000)))"
@@ -46,7 +61,11 @@ echo "\\i $HERE/checksums.sql" >&"${SNAP[1]}"
 read -r -t 300 DATA <&"${SNAP[0]}" || die "checksums"
 echo "commit;" >&"${SNAP[1]}"; eval "exec ${SNAP[1]}>&-"; wait "$SNAP_PID" 2>/dev/null || true
 jq -e . >/dev/null <<<"$DATA" || die "checksums output"
-[ "$(jq '.integrity.reward_counter_mismatches + .integrity.negative_balances' <<<"$DATA")" = "0" ] || die "source integrity check failed"
+# A data problem is reported, never a reason to have no backup: the backup is most needed when something is wrong.
+integrity_ok=true
+if [ "$(jq '.integrity.reward_counter_mismatches + .integrity.negative_balances + .integrity.sequences_behind' <<<"$DATA")" != "0" ]; then
+  integrity_ok=false; echo "warning: the source data breaks an invariant (see .data.integrity in the manifest); the backup was still taken" >&2
+fi
 
 jq -n --arg s "$STAMP" --argjson d "$DATA" --arg v "$srv" '{format:1, created_at:$s, server_version:$v, data:$d}' > "$WORK/manifest.json"
 
@@ -58,13 +77,13 @@ else
   verified=false
 fi
 
-age -r "$AGE_RECIPIENT" -o "$OUT/$STAMP-public.dump.age" "$WORK/public.dump" || die "encrypt public"
-age -r "$AGE_RECIPIENT" -o "$OUT/$STAMP-auth.dump.age" "$WORK/auth.dump" || die "encrypt auth"
+age "${RECIPIENTS[@]}" -o "$OUT/$STAMP-public.dump.age" "$WORK/public.dump" || die "encrypt public"
+age "${RECIPIENTS[@]}" -o "$OUT/$STAMP-auth.dump.age" "$WORK/auth.dump" || die "encrypt auth"
 sp=$(sha256sum "$OUT/$STAMP-public.dump.age" | cut -d' ' -f1); sa=$(sha256sum "$OUT/$STAMP-auth.dump.age" | cut -d' ' -f1)
 bytes=$(( $(stat -c %s "$OUT/$STAMP-public.dump.age") + $(stat -c %s "$OUT/$STAMP-auth.dump.age") ))
 jq --arg sp "$sp" --arg sa "$sa" --argjson v "$verified" \
   '. + {restore_verified:$v, files:{public:{name:"\(.created_at)-public.dump.age", sha256:$sp}, auth:{name:"\(.created_at)-auth.dump.age", sha256:$sa}}}' \
   "$WORK/manifest.json" > "$OUT/$STAMP-manifest.json"
-DETAIL=$(jq -c --argjson v "$verified" --argjson b "$bytes" '{stamp:.created_at, restore_verified:$v, tables:(.data.counts|length), rows:([.data.counts[]]|add),
-  bytes:$b, sha256_public:.files.public.sha256}' "$OUT/$STAMP-manifest.json")
+DETAIL=$(jq -c --argjson v "$verified" --argjson b "$bytes" --argjson i "$integrity_ok" '{stamp:.created_at, restore_verified:$v, integrity_ok:$i,
+  tables:(.data.counts|length), rows:([.data.counts[]]|add), bytes:$b, sha256_public:.files.public.sha256}' "$OUT/$STAMP-manifest.json")
 echo "backup ok: $STAMP (restore verified: $verified)"

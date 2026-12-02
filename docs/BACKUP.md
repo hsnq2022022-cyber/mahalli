@@ -20,12 +20,21 @@
   - `public` (schema + data): shops, programs, branches, team, customers with balances, the full ledger
     (`events`), reward grants, redemptions, campaigns and delivery state, plus the ops tables.
   - `auth.users` + `auth.identities`: merchant and staff logins, including password hashes.
-- Computes row counts and order-independent fingerprints of balances, the ledger, reward grants, shops, programs,
-  branches and team in the same snapshot (`ops/backup/checksums.sql`).
-- It refuses to back up data that breaks invariants (reward counter ≠ active grants, negative balances).
-- **Restores the dump into a throwaway Postgres and compares counts and fingerprints** (`restore_check.sh`). A
-  backup that does not restore identically is never kept.
-- Encrypts both archives with **age** to a public key. The private key never touches CI.
+- In the same snapshot it computes (`ops/backup/checksums.sql`):
+  - row counts of every table;
+  - order-independent fingerprints of balances, the ledger, reward grants, shops, programs, branches and team;
+  - fingerprints of the **schema**: columns, constraints and foreign keys, indexes, triggers, functions, RLS flags,
+    policies, sequence definitions, and which tables and functions the API roles (`anon`, `authenticated`,
+    `service_role`) can use;
+  - integrity figures: reward counters vs grants, negative balances, sequences vs the data in their columns.
+- Data that breaks an invariant does **not** stop the backup (it is most needed when something is wrong): the
+  manifest records it, the script warns, and the alert `backup.integrity` is raised.
+- **Restores the dump into a throwaway Postgres and compares everything above** (`restore_check.sh`). pg_restore
+  runs with `--exit-on-error`, so an object that cannot be created fails the run. A backup that does not restore
+  identically is never kept, and a half-written set of files is removed.
+- Refuses to use as scratch server a Supabase host, or the same host:port as the source.
+- Encrypts both archives with **age** to one or more public keys (`BACKUP_AGE_RECIPIENT`, space or comma separated:
+  use two keys so losing one does not lose every backup). The private keys never touch CI.
 - Writes a manifest with counts, digests and the sha256 of each encrypted file. It contains no personal data.
 - Prints nothing personal, so it is safe for public CI logs.
 
@@ -42,15 +51,22 @@ Not included, and to be restored from their source instead:
 - Expected worst-case data loss without PITR: about 24 hours.
 
 ## One-time setup (owner, manual; nothing here has been configured)
-1. Create an age key pair **on your own computer**: `age-keygen -o mahalli-backup-key.txt`. Keep the file
-   offline, with a second copy (for example a USB key in a safe). The line `# public key: age1...` is the recipient.
-2. Create a private bucket (Cloudflare R2 or Backblaze B2 are cheapest). Create an API key limited to that bucket,
-   **write-only if the provider allows it**. Add a lifecycle rule deleting objects older than 30 days.
+1. Create **two** age key pairs **on your own computer** (`age-keygen -o key-a.txt`, `age-keygen -o key-b.txt`). Keep
+   each private file offline in a different place (for example a USB key in a safe, and a password manager). The line
+   `# public key: age1...` of each is a recipient; set both, separated by a space. The files are ignored by git
+   (`.gitignore`), but never put them in the repository folder anyway.
+2. Create a **private** bucket (Cloudflare R2 or Backblaze B2 are cheapest). Create an API key limited to that bucket,
+   **write-only if the provider allows it**. Add a lifecycle rule deleting objects older than 30 days. Check that it is
+   private: a plain `curl -I https://<bucket-host>/mahalli/<any-object>` without credentials must answer 403/404.
 3. In Supabase → Project Settings → Database → Connection string → **Session pooler** (IPv4). Use the
    `postgres` user, or a dedicated read-only role plus `EXECUTE` on `public.ops_record_backup`.
-4. GitHub → repository → Settings → Secrets and variables → Actions:
+4. GitHub → repository → Settings → **Environments** → New environment `backup` (the workflow uses it). Under
+   "Deployment branches" choose "Selected branches" and allow only the default branch, so a workflow edited on any
+   other branch cannot read the secrets. Add to that environment:
    - secrets: `BACKUP_DB_URL`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`
-   - variables: `BACKUP_AGE_RECIPIENT` (age1...), `BACKUP_S3_ENDPOINT` (https://...), `BACKUP_S3_BUCKET`
+   - variables: `BACKUP_AGE_RECIPIENT` (age1... age1...), `BACKUP_S3_ENDPOINT` (https://...), `BACKUP_S3_BUCKET`
+   GitHub disables scheduled workflows in a public repository after 60 days without repository activity; if that
+   happens the `backup.stale` alert fires after 26 hours. Re-enable the workflow in the Actions tab.
 5. After the workflow is on the default branch: Actions → "Database backup" → Run workflow. Expect a green run,
    three files in the bucket and a row `status='ok'` in `public.ops_backup_runs` (the `backup.stale` alert then
    resolves).
@@ -83,8 +99,17 @@ fingerprint equals the snapshot. Afterwards, delete the container and the decryp
 7. Wallet cards keep working: object ids depend on the issuer id and the customer code, which are restored.
 
 ## Verification status
-- LOCAL VERIFIED (`ops/backup/test_backup.sh`, 16/16): backup, restore check, drill with the private key, wrong key,
-  corrupted archive, altered manifest, integrity refusal, recording into `ops_backup_runs`, no personal data in logs
-  or manifest.
-- NOT TESTED: the GitHub workflow itself, S3 upload, a dump of the real production database (needs the owner's
-  authorisation and credentials), and the restore into a real Supabase project.
+- LOCAL VERIFIED (`ops/backup/test_backup.sh`, 36 checks on a local PostgreSQL 16): backup, restore check, drill with
+  the private key, wrong key, corrupted archive, altered manifest, detection of a restore that lost a trigger, policy,
+  RLS flag, index, foreign key, function, API grant, column or data, a backup of data that breaks an invariant (kept and
+  flagged), two recipients, no half-written output, refusal of a scratch server equal to the source, `.gitignore`
+  coverage, recording into `ops_backup_runs`, no personal data in logs or manifest.
+- NOT VERIFIED (cannot be checked without the real project and the owner's authorisation):
+  - a dump of the real Supabase database: the session pooler must keep one snapshot across the two dump connections,
+    and `postgres` must be allowed to read `auth.users` and `auth.identities`;
+  - that the real production ACLs restore on the scratch server (the prerequisites create the usual Supabase roles; a
+    role that is missing makes the first run fail, loudly: add it to `ops/backup/restore-prereqs.sql`);
+  - the GitHub workflow, the environment protection and the S3 upload;
+  - the restore into a real Supabase project.
+  **The first run must be done and watched by the owner** (Actions → Database backup → Run workflow), and followed by a
+  restore drill, before backups are relied on.

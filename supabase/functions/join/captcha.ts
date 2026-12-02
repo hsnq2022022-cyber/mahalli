@@ -55,11 +55,17 @@ export async function verifyTurnstile(o: VerifyOptions): Promise<CaptchaResult> 
 }
 
 // What to do with a verification result:
-//   verified          -> sign-up with the normal limits
-//   provider down     -> sign-up allowed with the STRICT per-IP limit (5/h) instead of failing open or closed
-//   anything else     -> refused
-export function decide(r: CaptchaResult): { allow: boolean; strict: boolean; code?: string } {
+//   verified                          -> sign-up with the normal limits
+//   provider down (outage / timeout)  -> sign-up allowed with the STRICT per-IP limit (5/h): an outage at Cloudflare
+//                                        must not stop real customers, and a visitor cannot cause one
+//   missing / rejected secret         -> refused (503): that is OUR misconfiguration, and failing open would silently
+//                                        switch the protection off for everyone until somebody noticed
+//   anything else                     -> refused
+export function decide(r: CaptchaResult): { allow: boolean; strict: boolean; code?: string; status?: number } {
   if (r.ok) return { allow: true, strict: false };
-  if (r.reason === 'unavailable') return { allow: true, strict: true };
-  return { allow: false, strict: false, code: 'captcha_' + r.reason };
+  if (r.reason === 'unavailable') {
+    if (r.detail === 'no_secret' || r.detail === 'misconfigured') return { allow: false, strict: false, code: 'captcha_unavailable', status: 503 };
+    return { allow: true, strict: true };
+  }
+  return { allow: false, strict: false, code: 'captcha_' + r.reason, status: 403 };
 }

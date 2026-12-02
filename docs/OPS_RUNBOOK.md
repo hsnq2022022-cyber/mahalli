@@ -7,7 +7,8 @@ Everything below that changes production needs the owner's explicit approval fir
    `supabase/tests/loyalty_reliability.sh`.
    1. `20261203100000_ops_worker_runs_cron_ticks.sql`: run records and cron ticks. **Repoints the existing cron
       job** to `run_due_tick()`.
-   2. `20261203110000_campaign_delivery_recovery.sql`: per-recipient campaign state and leases.
+   2. `20261203110000_campaign_delivery_recovery.sql`: per-recipient campaign state and leases, and a guard so that
+      merchants (the API roles) cannot write the worker-owned campaign columns.
    3. `20261203120000_ops_monitoring_alerts.sql`: alerts, backup log, `ops_settings`. **Adds cron job**
       `mahalli-ops-check`.
    4. `20261203130000_join_captcha_gate.sql`: `join_program` refactor plus the verified path. The behaviour is
@@ -31,9 +32,13 @@ Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist),
 - Layers:
   - pg_cron only queues the request; "succeeded" in `cron.job_run_details` means queued.
   - pg_net waits up to 155 s (before: 5 s default).
-  - The worker stops starting new work after 100 s (`RUN_DUE_BUDGET_MS`, max 120 s), inside the 150 s wall-clock
-    limit of the Free plan. Remaining cards and campaigns are released for the next run, without counting an
-    attempt.
+  - The worker stops starting new work after 90 s (`RUN_DUE_BUDGET_MS`, max 100 s). Campaigns may use 60 % of it, so
+    Wallet card updates are never starved by a long campaign. Work already started can take up to ~40 s more (a batch
+    of 10 messages, 5 at a time, each with a 10 s token and a 10 s request timeout), which keeps the worst case under
+    the 150 s wall-clock limit of the Free plan. Remaining cards and campaigns are handed back untouched, without
+    counting an attempt.
+  - Stopping at the time budget is **progress, not failure**: it does not make the run `partial`. A campaign that is
+    not progressing is caught by `campaign.stuck`.
 - Truth sources:
   - `ops_cron_ticks.outcome`: `ok | empty | partial | skipped | failed | non_2xx | timeout | http_error |
     no_response | enqueue_failed`.
@@ -46,7 +51,12 @@ Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist),
 
 ## F-06: campaign recovery
 - States per recipient (`campaign_deliveries`): `pending → sending → sent | not_in_wallet | failed | unknown`.
-- `unknown`: Google may have delivered it (timeout, worker killed). It is **never resent automatically**.
+- `unknown`: Google may have delivered it (timeout, network error, worker killed, or an HTTP 500/502/504 answer: the
+  request may have been processed before the error). It is **never resent automatically**. Only HTTP 429 and 503
+  ("throttled / unavailable": nothing was delivered) are retried, at most 3 times per recipient.
+- A campaign is closed only when every recipient has a final state. A worker that stops early for any reason (time
+  budget, credentials refused, an error, a lease it lost) hands the campaign back: untouched recipients stay
+  `pending` for the next run, in-flight ones become `unknown`.
 - A campaign whose lease expires is resumed by the next run. Only `pending` recipients are sent. After 5 claims it
   is closed with what was delivered.
 - Campaigns left in `sending` by the old worker (no lease owner) are closed after 30 minutes as `failed`, with
@@ -72,11 +82,18 @@ Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist),
 | `wallet.sync_given_up` | warning | cards at the 20-attempt cap |
 | `campaign.stuck` | warning | sending without progress for 15 minutes (campaign ids) |
 | `campaign.interrupted` | warning | closed as interrupted in the last 7 days |
+| `campaign.unknown_delivery` | warning | recipients with an unknown outcome in campaigns closed in the last 7 days (campaign ids and a count) |
 | `registration.spike:<business>` | warning | at least 40 QR sign-ups for one shop in an hour (cap 60) |
 | `registration.global_spike` | warning | at least 300 QR sign-ups in an hour across all shops |
 | `backup.stale` | warning | no verified backup in 26 h |
 | `backup.failed` | critical | the latest backup run failed |
+| `backup.integrity` | warning | the latest backup was taken from data that breaks an invariant (the backup is kept) |
 
+- Not monitored (no data source in the database), to be covered by the Supabase dashboard (Logs → Edge Functions, or a
+  log drain) once the project is on a plan that offers it:
+  - repeated failures of the user-facing Edge Function actions (`save-link`, `update`, `message`, `sync-class`, `join`);
+    only the scheduled `run-due` worker is monitored here;
+  - a growing backlog of Wallet cards that are waiting for an update but not failing.
 - Delivery:
   - The JSON webhook URL comes from Vault, name `mahalli_alert_webhook`. Without it, nothing is sent and
     `select * from ops_alerts where state='open'` is the dashboard.
@@ -153,12 +170,18 @@ Owner actions in the Google Pay & Wallet Console (issuer `3388000000023248724`):
 Server side is ready and tested:
 - Edge Function `join` verifies a Cloudflare Turnstile token with siteverify. The hostname and action are checked;
   expired and replayed tokens are refused by Cloudflare.
-- If the provider is down, sign-up is still allowed but with a strict 5/h per-IP limit.
+- If the provider is down (outage, timeout), sign-up is still allowed but with a strict 5/h per-IP limit.
+- If **our** configuration is wrong (secret missing or rejected), sign-up through this function is refused with 503
+  instead of silently running without protection.
+- The client address is `cf-connecting-ip` only (set by Cloudflare, which overwrites a client-supplied value);
+  `x-real-ip` and `x-forwarded-for` are not trusted. A request without it is refused.
 - The per-IP (30/h) and per-shop (60/h) limits are unchanged.
 - `ops_settings.captcha_required` closes the direct anon path when turned on.
 
 Needs approval before it can be switched on (UI change):
-- A Turnstile widget on the sign-up form (Turnstile's "invisible" or "managed" mode can still show a challenge).
+- A Turnstile widget on the sign-up form (Turnstile's "invisible" or "managed" mode can still show a challenge). The
+  widget must be rendered with `data-action="join"` (or `action: 'join'`): the function rejects tokens whose action
+  differs.
 - CSP additions: `script-src https://challenges.cloudflare.com` and `frame-src https://challenges.cloudflare.com`.
 - The page then calls the `join` function instead of `join_program`.
 
@@ -170,3 +193,13 @@ Then:
 4. Only then: `update ops_settings set value='true' where key='captcha_required';`.
 
 Abnormal sign-up activity already raises `registration.*` alerts (F-07), with or without CAPTCHA.
+
+Boundaries of this protection (reviewed, not changed):
+- It covers **customer** sign-up (`join_program`) only. Registration of **merchants and staff** goes through Supabase
+  Auth; its own CAPTCHA is Authentication → Attack Protection (also needs a widget on the merchant form) and is not
+  configured here. Auth e-mail rate limits are the current guard (see F-02).
+- While `captcha_required` is on, the page's direct `join_program` call answers `captcha_required` for everyone,
+  including an existing member who "joins" again to get their card back. Members should then use the login path
+  (`member_login`, unchanged, limited to 20 attempts per 15 minutes per IP plus a 5-failure lockout).
+- The per-IP limits rely on `cf-connecting-ip`/`_client_ip()` being set by Cloudflare. Not verified by an experiment
+  against production (that would need real requests with forged headers); the reasoning is in `validate.ts`.

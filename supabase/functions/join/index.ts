@@ -27,13 +27,17 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   if (Number(req.headers.get('content-length') || 0) > 4096) return json({ error: 'bad_request' }, 413);
   try {
-    const body = await req.json().catch(() => null);
+    const raw = await req.text();   // the size is checked on the bytes actually received, not only on the header
+    if (raw.length > 4096) return json({ error: 'bad_request' }, 413);
+    let body: unknown = null;
+    try { body = JSON.parse(raw); } catch { body = null; }
     const input = validJoin(body);
     if (!input) return json({ error: 'bad_request' }, 400);
     const ip = clientIp(req.headers);
+    if (!ip) return json({ error: 'bad_request' }, 400);   // without a trusted address the per-IP limits cannot work: refuse
 
     const result = await verifyTurnstile({
-      token: body.captcha,
+      token: (body as Record<string, unknown>).captcha,   // validJoin guarantees an object
       secret: Deno.env.get('TURNSTILE_SECRET_KEY'),
       remoteIp: ip,
       expectedHostname: Deno.env.get('TURNSTILE_HOSTNAME') || new URL(SITE).hostname,
@@ -41,7 +45,7 @@ Deno.serve(async (req) => {
     });
     const d = decide(result);
     if (!result.ok) console.warn('join captcha', result.reason, 'detail' in result ? result.detail : '');   // never the token
-    if (!d.allow) return json({ error: d.code }, 403);
+    if (!d.allow) return json({ error: d.code }, d.status ?? 403);
 
     const { data, error } = await admin.rpc('join_program_verified', {
       p_ip: ip, p_strict: d.strict, p_slug: input.slug, p_first: input.first, p_last: input.last,

@@ -3,7 +3,10 @@
 // this loop only decides what each Google answer means:
 //   2xx            -> sent
 //   404            -> not_in_wallet   (the customer never saved the card)
-//   429 / 5xx      -> retry           (Google did not take it; pending again, at most 3 attempts)
+//   429 / 503     -> retry           (Google says "throttled / unavailable": nothing was delivered; pending again,
+//                                      at most 3 attempts)
+//   other 5xx      -> unknown         (500/502/504: the request may have been processed before the error, and
+//                                      addMessage is not idempotent, so it is never resent automatically)
 //   401 / 403      -> release + stop  (credentials/permissions: nothing was delivered; the campaign resumes later)
 //   other 4xx      -> failed
 //   AuthError      -> release + stop  (token refused before the request was made)
@@ -36,7 +39,8 @@ export function outcomeOfStatus(status: number): { o: Outcome; e?: string; auth?
   if (status >= 200 && status < 300) return { o: 'sent' };
   if (status === 404) return { o: 'not_in_wallet' };
   if (status === 401 || status === 403) return { o: 'release', e: `HTTP ${status}`, auth: true };
-  if (status === 429 || status >= 500) return { o: 'retry', e: `HTTP ${status}` };
+  if (status === 429 || status === 503) return { o: 'retry', e: `HTTP ${status}` };
+  if (status >= 500) return { o: 'unknown', e: `HTTP ${status}` };
   return { o: 'failed', e: `HTTP ${status}` };
 }
 
@@ -105,13 +109,17 @@ export async function runCampaigns(d: CampaignDeps, limit = 5): Promise<Campaign
   return res;
 }
 
-// ok = everything done; partial = something failed, was left for later or hit the time budget; failed = nothing could run
+// ok      = nothing failed. Stopping at the time budget is NOT a failure: the rest is handed back untouched and
+//           continues on the next tick (summary.*.deadline / released show it; 'campaign.stuck' catches no progress).
+// partial = something failed or is uncertain: errors, recipients with an unknown or failed outcome, a campaign
+//           closed with failures, Google credentials refused, a Wallet batch aborted or with failed cards.
+// failed  = neither part could run.
 // deno-lint-ignore no-explicit-any
 export function runStatus(campaigns: any, wallet: any): 'ok' | 'partial' | 'failed' {
   const cErr = !!campaigns?.error, wErr = !!wallet?.error;
   if (cErr && wErr) return 'failed';
   if (cErr || wErr) return 'partial';
-  if (campaigns.errors || campaigns.incomplete || campaigns.failed || campaigns.unknown || campaigns.auth_error || campaigns.deadline) return 'partial';
-  if (wallet.failed || wallet.aborted || wallet.deadline) return 'partial';
+  if (campaigns.errors || campaigns.incomplete || campaigns.failed || campaigns.unknown || campaigns.auth_error) return 'partial';
+  if (wallet.failed || wallet.aborted) return 'partial';
   return 'ok';
 }

@@ -136,6 +136,17 @@ begin
     return query select 'campaign.interrupted', 'campaign', 'warning',
       format('%s campaigns were interrupted and need a manual check (not resent automatically)', n), jsonb_build_object('campaign_ids', outs);
   end if;
+  -- recipients whose delivery outcome is unknown (Google may or may not have delivered it): never resent
+  -- automatically, so a person has to look. Visible for 7 days after the campaign closed.
+  select count(distinct d.campaign_id), coalesce(array_agg(distinct d.campaign_id::text), '{}')::text[], count(*)
+    into n, outs, bad
+    from public.campaign_deliveries d join public.campaigns c on c.id = d.campaign_id
+    where d.status = 'unknown' and c.finished_at > now() - interval '7 days';
+  if n > 0 then
+    return query select 'campaign.unknown_delivery', 'campaign', 'warning',
+      format('%s recipients in %s campaigns have an unknown delivery outcome (not resent automatically)', bad, n),
+      jsonb_build_object('campaign_ids', outs[1:20], 'recipients', bad);
+  end if;
   -- registration activity: close to the per-shop cap (60/h) or unusually high overall
   return query
     select 'registration.spike:' || e.business_id, 'registration', 'warning',
@@ -150,10 +161,17 @@ begin
       format('%s QR sign-ups across all shops in the last hour', n), null::jsonb;
   end if;
   -- backups (F-01): a verified backup is expected at least daily
-  if not exists (select 1 from public.ops_backup_runs where status = 'ok' and created_at > now() - interval '26 hours') then
+  if not exists (select 1 from public.ops_backup_runs r where r.status = 'ok' and r.created_at > now() - interval '26 hours'
+                   and coalesce(r.detail ->> 'restore_verified', 'true') <> 'false') then   -- an unverified backup does not count
     return query select 'backup.stale', 'backup', 'warning',
       case when exists (select 1 from public.ops_backup_runs where status = 'ok')
         then 'no verified backup in the last 26 hours' else 'no verified backup has ever been recorded' end, null::jsonb;
+  end if;
+  -- the latest verified backup was taken from data that breaks an invariant: the backup itself is kept (better than none)
+  if exists (select 1 from (select r.detail from public.ops_backup_runs r where r.status = 'ok' order by r.created_at desc limit 1) b
+             where b.detail ->> 'integrity_ok' = 'false') then
+    return query select 'backup.integrity', 'backup', 'warning',
+      'the latest backup was taken from data with a counter or sequence inconsistency; see its manifest'::text, null::jsonb;
   end if;
   if exists (select 1 from public.ops_backup_runs where status = 'failed' and created_at > now() - interval '26 hours'
              and created_at > coalesce((select max(created_at) from public.ops_backup_runs where status = 'ok'), '-infinity')) then

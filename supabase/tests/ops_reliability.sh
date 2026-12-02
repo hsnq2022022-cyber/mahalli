@@ -28,11 +28,41 @@ create schema cron; create table cron.jobs(name text primary key, schedule text,
 create function cron.schedule(n text, s text, c text) returns bigint language sql as $$
   insert into cron.jobs values (n, s, c) on conflict (name) do update set schedule = excluded.schedule, command = excluded.command; select 1::bigint $$;
 insert into vault.decrypted_secrets values ('mahalli_cron_secret', 'cron-secret-value');
+-- Supabase grants every new table, sequence and function in public to the API roles by default. Mimic it, so the
+-- 'no client access' checks below prove that our migrations take the access away again (without this they are vacuous).
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 SQL
-for f in supabase/migrations/*.sql; do
-  case $f in *logos_select*) continue;; esac
-  Q -f "$f" >/dev/null 2>/tmp/ops_mig.err || { echo "FAIL  migration $f: $(grep -i error /tmp/ops_mig.err | head -1)"; exit 1; }
-done
+CAMP_MIG=supabase/migrations/20261203110000_campaign_delivery_recovery.sql
+apply() { Q -f "$1" >/dev/null 2>/tmp/ops_mig.err || { echo "FAIL  migration $1: $(grep -i error /tmp/ops_mig.err | head -1)"; exit 1; }; }
+# everything that exists in production today, then campaigns created the OLD way, then the campaign migration and what follows
+for f in supabase/migrations/*.sql; do case $f in *logos_select*) continue;; esac; [[ "$f" < "$CAMP_MIG" ]] && apply "$f"; done
+LO=00000000-0000-4000-8000-0000000000e5
+Q >/dev/null <<SQL
+insert into auth.users(id,email) values ('$LO','legacy@t');
+insert into businesses(owner_id,name,slug,plan_status) values ('$LO','Legacy','legacy','active');
+update programs set status='active' where business_id=(select id from businesses where slug='legacy');
+insert into customers(business_id,code,first_name,phone) select b.id,'M-LEG'||g,'L'||g,'79'||lpad(g::text,8,'0') from businesses b, generate_series(1,2) g where b.slug='legacy';
+insert into campaigns(id,business_id,name,text,recipients,delivered,failed,status,customer_ids,scheduled_at)
+  select ('11111111-0000-4000-8000-00000000000'||n)::uuid, b.id, 'legacy'||n, 'hi', case when n=1 then 2 else 0 end, case when n=1 then 2 else 0 end, 0,
+         case n when 1 then 'sent' when 2 then 'scheduled' else 'sending' end, (select array_agg(id) from customers where business_id=b.id),
+         case n when 1 then now()-interval '3 days' when 2 then now()-interval '1 minute' else now()-interval '2 hours' end
+  from businesses b, generate_series(1,3) n where b.slug='legacy';
+SQL
+for f in supabase/migrations/*.sql; do case $f in *logos_select*) continue;; esac; [[ "$f" < "$CAMP_MIG" ]] || apply "$f"; done
+echo "--- existing campaigns survive the migration"
+LEG=aaaaaaaa-0000-4000-8000-0000000000e5
+check "an already 'sent' campaign is untouched (status, counters, no delivery rows)" \
+  "$(Q -c "select status||' '||recipients||' '||delivered||' '||attempts||' '||coalesce(outcome,'-')||' '||(select count(*) from campaign_deliveries where campaign_id='11111111-0000-4000-8000-000000000001') from campaigns where id='11111111-0000-4000-8000-000000000001'")" "sent 2 2 0 - 0"
+check "an old scheduled campaign is picked up by the new worker (not resumed) and gets its recipients" \
+  "$(Q -c "select resumed::text from claim_campaigns('$LEG') where id='11111111-0000-4000-8000-000000000002'")$(Q -c "select count(*) from campaign_deliveries where campaign_id='11111111-0000-4000-8000-000000000002'")" "false2"
+check "an old campaign stuck in 'sending' is closed as interrupted and nothing is sent for it" \
+  "$(Q -c "select status||' '||outcome||' '||(select count(*) from campaign_deliveries where campaign_id='11111111-0000-4000-8000-000000000003') from campaigns where id='11111111-0000-4000-8000-000000000003'")" "failed interrupted 0"
+Q -c "select count(*) from campaign_next_batch('11111111-0000-4000-8000-000000000002','$LEG',10)" >/dev/null
+Q -c "select campaign_record('11111111-0000-4000-8000-000000000002','$LEG',(select jsonb_agg(jsonb_build_object('c',customer_id,'o','sent')) from campaign_deliveries where campaign_id='11111111-0000-4000-8000-000000000002'))" >/dev/null
+check "...and it completes normally with the UI's fields filled" \
+  "$(Q -c "select campaign_finish('11111111-0000-4000-8000-000000000002','$LEG')")$(Q -c "select status||' '||recipients||' '||delivered||' '||failed from campaigns where id='11111111-0000-4000-8000-000000000002'")" "completesent 2 2 0"
 check "new migrations re-run cleanly" "$(for f in supabase/migrations/202612031*.sql; do Q -f $f >/dev/null 2>&1 || echo bad; done)" ""
 
 O=00000000-0000-4000-8000-0000000000a1; X=00000000-0000-4000-8000-0000000000d4
@@ -100,7 +130,7 @@ mk() {  # mk <name> <ids...>  -> scheduled campaign due now
 A=aaaaaaaa-0000-4000-8000-000000000001; B=bbbbbbbb-0000-4000-8000-000000000002
 K1=$(mk k1 $(cid C1) $(cid C2) $(cid Z1))
 check "first claim fixes the audience: own customers only" \
-  "$(Q -c "select count(*)||' '||(select count(*) from claim_campaigns('$A')) from campaign_deliveries")" "0 1"
+  "$(Q -c "select count(*)||' '||(select count(*) from claim_campaigns('$A')) from campaign_deliveries where campaign_id::text not like '11111111-%'")" "0 1"
 check "deliveries created for the 2 own customers, not the other shop's" "$(Q -c "select count(*) from campaign_deliveries where campaign_id='$K1'")" "2"
 check "another worker cannot claim a leased campaign" "$(Q -c "select count(*) from claim_campaigns('$B')")" "0"
 check "another worker gets no recipients from it" "$(Q -c "select count(*) from campaign_next_batch('$K1','$B')")" "0"
@@ -142,6 +172,53 @@ for i in 1 2 3; do Q -c "select * from campaign_next_batch('$K4','$A')" >/dev/nu
 check "Google 5xx retried at most 3 times, then failed" "$(Q -c "select status||' '||attempts from campaign_deliveries where campaign_id='$K4'")" "failed 3"
 FIN=$(Q -c "select campaign_finish('$K4','$A')")
 check "all recipients failed -> campaign failed" "$FIN $(Q -c "select status from campaigns where id='$K4'")" "partial failed"
+
+# a worker that lost its lease (stalled past it) finishes: it must hand the campaign back, not close it
+K9=$(mk k9 $(cid C6) $(cid C7) $(cid C8))
+Q -c "select * from claim_campaigns('$A')" >/dev/null; Q -c "select * from campaign_next_batch('$K9','$A',1)" >/dev/null
+Q -c "select campaign_record('$K9','$A',(select jsonb_agg(jsonb_build_object('c',customer_id,'o','sent')) from campaign_deliveries where campaign_id='$K9' and status='sending'))" >/dev/null
+Q -c "update campaigns set lease_until=now()-interval '1 second' where id='$K9'" >/dev/null
+check "lease lost: no recipients are handed out any more" "$(Q -c "select count(*) from campaign_next_batch('$K9','$A',10)")" "0"
+FIN=$(Q -c "select campaign_finish('$K9','$A')")
+check "lease lost: finishing hands the campaign back instead of closing it" \
+  "$FIN $(Q -c "select status||' '||attempts from campaigns where id='$K9'") $(Q -c "select string_agg(status,',' order by status) from campaign_deliveries where campaign_id='$K9'")" "sending sending 1 pending,pending,sent"
+check "lease lost: untouched recipients are NOT marked failed and the campaign has no outcome yet" "$(Q -c "select count(*) from campaign_deliveries where campaign_id='$K9' and status='failed'")$(Q -c "select coalesce(outcome,'-') from campaigns where id='$K9'")" "0-"
+check "the next run resumes it and delivers exactly the two remaining recipients" \
+  "$(Q -c "select resumed from claim_campaigns('$B') where id='$K9'") $(Q -c "select count(*) from campaign_next_batch('$K9','$B',10)")" "t 2"
+Q -c "update campaigns set status='failed' where id='$K9'" >/dev/null
+
+# tenants (API roles) cannot write worker-owned state
+TENANT="set role authenticated; select set_config('request.jwt.claim.sub','$O',false);"
+Q -c "insert into campaigns(id,business_id,text,status,scheduled_at,customer_ids) values ('99999999-0000-4000-8000-000000000009','$SHOP','guard','sending',now(),'{}')" >/dev/null
+Q -c "update campaigns set status='scheduled', lease_owner='$B', lease_until=now()+interval '1 day', attempts=3, outcome='complete', last_error='x' where id='99999999-0000-4000-8000-000000000009'" >/dev/null
+G=$(Q <<SQL 2>&1
+$TENANT
+insert into campaigns(business_id,text,status,scheduled_at,customer_ids,lease_owner,lease_until,attempts,outcome,last_error,started_at,finished_at)
+  values ('$SHOP','guard','scheduled',now()+interval '1 day','{}','$A',now(),4,'interrupted','x',now(),now())
+  returning (lease_owner is null)::text||' '||attempts||' '||(outcome is null)::text||' '||(last_error is null)::text||' '||(started_at is null)::text||' '||(finished_at is null)::text;
+SQL
+)
+check "tenant INSERT: worker-owned columns are forced to empty" "$(echo "$G" | grep -v '^SET\|^$\|set_config\|^ *$' | tail -1)" "true 0 true true true true"
+check "tenant cannot create a campaign that is already 'sending'" "$(Q <<SQL 2>&1 | grep -c 'not allowed'
+$TENANT
+insert into campaigns(business_id,text,status,scheduled_at,customer_ids) values ('$SHOP','guard','sending',now(),'{}');
+SQL
+)" "1"
+Q -c "update campaigns set lease_owner='$B', lease_until=now()+interval '5 minutes', attempts=2, outcome='partial', last_error='worker', started_at=now() where id='99999999-0000-4000-8000-000000000009'" >/dev/null
+Q <<SQL >/dev/null 2>&1
+$TENANT
+update campaigns set lease_owner=null, lease_until=null, attempts=0, outcome='interrupted', last_error='forged', started_at=null, status='scheduled', name='renamed'
+  where id='99999999-0000-4000-8000-000000000009';
+SQL
+check "tenant UPDATE cannot change lease, attempts, outcome, error or timestamps" \
+  "$(Q -c "select (lease_owner='$B')::text||' '||attempts||' '||outcome||' '||last_error||' '||(started_at is not null)::text from campaigns where id='99999999-0000-4000-8000-000000000009'")" "true 2 partial worker true"
+check "tenant UPDATE of ordinary fields still works (the app's behaviour is unchanged)" \
+  "$(Q -c "select name||' '||status from campaigns where id='99999999-0000-4000-8000-000000000009'")" "renamed scheduled"
+Q <<SQL >/dev/null 2>&1
+$TENANT
+delete from campaigns where id='99999999-0000-4000-8000-000000000009';
+SQL
+check "tenant can still delete (cancel) their own campaign" "$(Q -c "select count(*) from campaigns where id='99999999-0000-4000-8000-000000000009'")" "0"
 
 # exhausted, legacy, plan inactive, deleted
 K5=$(mk k5 $(cid C2))
@@ -213,6 +290,41 @@ check "verified backup recorded -> backup alert resolved" "$(Q -c "select state 
 Q -c "select ops_record_backup('failed','logical',null)" >/dev/null; Q -c "select ops_check()" >/dev/null
 check "a failed backup after the last good one -> critical" "$(Q -c "select severity||' '||state from ops_alerts where key='backup.failed'")" "critical open"
 
+echo "--- F-07b: every remaining rule"
+Q >/dev/null <<'SQL'
+delete from ops_cron_ticks; delete from net.sent; delete from ops_worker_runs;
+SQL
+Q -c "select ops_check()" >/dev/null
+check "no tick has ever been recorded -> 'job stopped' does not fire" "$(Q -c "select count(*) from ops_alerts where key='cron.run_due.missing' and state='open'")" "0"
+Q -c "insert into ops_cron_ticks(job, created_at, outcome, classified_at) values ('run-due', now()-interval '30 minutes', 'ok', now())" >/dev/null
+Q -c "select ops_check()" >/dev/null
+check "ticks stopped for 30 minutes -> critical" "$(Q -c "select severity from ops_alerts where key='cron.run_due.missing' and state='open'")" "critical"
+Q -c "insert into ops_cron_ticks(job, created_at, outcome, classified_at) select 'run-due', now()-(g||' minutes')::interval, 'partial', now() from generate_series(1,3) g" >/dev/null
+Q -c "select ops_check()" >/dev/null
+check "3 partial runs in a row -> warning (not critical)" "$(Q -c "select severity from ops_alerts where key='cron.run_due.partial' and state='open'")" "warning"
+check "'job stopped' resolves once ticks are recent" "$(Q -c "select state from ops_alerts where key='cron.run_due.missing'")" "resolved"
+Q -c "insert into ops_cron_ticks(job, created_at, outcome, classified_at) values ('run-due', now(), 'skipped', now()), ('run-due', now(), 'skipped', now())" >/dev/null
+Q -c "select ops_check()" >/dev/null
+check "skipped ticks (a run was still busy) are neither failures nor successes: the partial alert stays" "$(Q -c "select state from ops_alerts where key='cron.run_due.partial'")" "open"
+Q -c "insert into ops_worker_runs(worker,status,finished_at) values ('run-due','failed',now()),('run-due','abandoned',now())" >/dev/null
+Q -c "select ops_check()" >/dev/null
+check "2 failed or killed runs within an hour -> warning" "$(Q -c "select severity from ops_alerts where key='worker.run_due.failed' and state='open'")" "warning"
+Q -c "update customers set wallet_issued_at=now(), wallet_dirty=true, wallet_sync_attempts=20, wallet_sync_error='HTTP 500' where first_name='C2'" >/dev/null
+Q -c "select ops_check()" >/dev/null
+check "cards at the 20-attempt cap -> warning, nothing personal in it" \
+  "$(Q -c "select (message ~ '^[0-9]+ Wallet cards')::text||' '||(detail is null)::text from ops_alerts where key='wallet.sync_given_up' and state='open'")" "true true"
+Q -c "insert into customers(business_id,code,first_name,phone,source) select '$OTHER','M-GS'||g,'S','75'||lpad(g::text,8,'0'),'qr' from generate_series(1,270) g" >/dev/null
+Q -c "insert into events(business_id,customer_id,kind) select '$OTHER',id,'join' from customers where code like 'M-GS%'" >/dev/null
+Q -c "select ops_check()" >/dev/null
+check "300+ QR sign-ups in an hour overall -> global registration alert" "$(Q -c "select state from ops_alerts where key='registration.global_spike'")" "open"
+check "the unknown delivery outcomes of the campaigns above are an alert with campaign ids and a count only" \
+  "$(Q -c "select (state='open')::text||' '||(detail->>'recipients' ~ '^[0-9]+$')::text||' '||(jsonb_typeof(detail->'campaign_ids'))||' '||(message !~* '(name|phone)')::text from ops_alerts where key='campaign.unknown_delivery'")" "true true array true"
+Q -c "select ops_record_backup('ok','logical','{\"integrity_ok\":false,\"rows\":3}')" >/dev/null; Q -c "select ops_check()" >/dev/null
+check "a backup taken from inconsistent data is kept but flagged" "$(Q -c "select severity||' '||state from ops_alerts where key='backup.integrity'")" "warning open"
+Q -c "select ops_record_backup('ok','logical','{\"integrity_ok\":true,\"rows\":3}')" >/dev/null; Q -c "select ops_check()" >/dev/null
+check "next clean backup clears the flag" "$(Q -c "select state from ops_alerts where key='backup.integrity'")" "resolved"
+check "all 15 rules have fired at least once in this run" \
+  "$(Q -c "select count(distinct regexp_replace(key, ':.*', '')) from ops_alerts")" "15"
 echo "--- F-04: sign-up gate"
 J="select join_program('shop','New','','7700000099','IQ',null,'password1')"
 check "flag off: sign-up through the page works exactly as before" "$(Q -c "select set_config('request.headers','{\"cf-connecting-ip\":\"10.0.0.1\"}',false); $J" | tail -1 | grep -c '"code"')" "1"

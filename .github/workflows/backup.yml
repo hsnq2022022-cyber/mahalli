@@ -26,6 +26,9 @@ jobs:
     if: github.repository == 'hsnq2022022-cyber/walla-qr'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Store the secrets and variables in this Environment (Settings > Environments > backup) and restrict it to the
+    # default branch: then a workflow edited on another branch cannot read them. See docs/BACKUP.md.
+    environment: backup
     services:
       scratch:   # throwaway server, only used to prove the backup restores
         image: postgres:17

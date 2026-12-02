@@ -35,11 +35,10 @@ function fakeDb(recipients: string[], campaigns = ['c1']) {
     },
     finish: async (cid: string, release: boolean) => {
       const c = camps.get(cid)!; const ds = [...del.get(cid)!.values()];
-      if (release && ds.some((d) => d.status === 'pending' || d.status === 'sending')) {
+      if (ds.some((d) => d.status === 'pending' || d.status === 'sending')) {   // never close with unsent recipients
         for (const d of ds) if (d.status === 'sending') d.status = 'unknown';
-        c.leased = false; c.attempts--; return 'sending';
+        c.leased = false; if (release) c.attempts--; return 'sending';
       }
-      for (const d of ds) { if (d.status === 'sending') d.status = 'unknown'; if (d.status === 'pending') d.status = 'failed'; }
       const bad = ds.some((d) => d.status === 'failed' || d.status === 'unknown');
       c.leased = false; c.status = !bad || ds.some((d) => d.status === 'sent') ? 'sent' : 'failed';
       return bad ? 'partial' : 'complete';
@@ -64,10 +63,35 @@ Deno.test('404 (card never saved) is settled, not retried', async () => {
   eq(statuses(db), { a: 'not_in_wallet', b: 'sent' });
 });
 
-Deno.test('Google 503 -> retried, at most 3 attempts per recipient, then failed', async () => {
-  const db = fakeDb(['a']); let calls = 0;
-  const r = await runCampaigns(deps(db, async () => { calls++; return { status: 503 }; }));
-  eq([calls, statuses(db), db.camps.get('c1')!.status, runStatus(r, { failed: 0 })], [3, { a: 'failed' }, 'failed', 'partial']);
+Deno.test('Google 503 / 429 (nothing delivered) -> retried, at most 3 attempts per recipient, then failed', async () => {
+  for (const code of [503, 429]) {
+    const db = fakeDb(['a']); let calls = 0;
+    const r = await runCampaigns(deps(db, async () => { calls++; return { status: code }; }));
+    eq([calls, statuses(db), db.camps.get('c1')!.status, runStatus(r, { failed: 0 })], [3, { a: 'failed' }, 'failed', 'partial']);
+  }
+});
+
+Deno.test('Google 500 / 502 / 504 (it may have been processed) -> unknown at once, NEVER resent', async () => {
+  for (const code of [500, 502, 504]) {
+    const db = fakeDb(['a', 'b']); let calls = 0;
+    await runCampaigns(deps(db, async (r) => { calls++; db.delivered.push(r.customer_id); return { status: code }; }));
+    eq([calls, statuses(db)], [2, { a: 'unknown', b: 'unknown' }], 'HTTP ' + code);
+    // a second run, or a manual resume of the campaign, still sends nothing
+    Object.assign(db.camps.get('c1')!, { status: 'sending', leased: false });
+    await runCampaigns(deps(db, okSender(db)));
+    eq(db.delivered.length, 2, 'HTTP ' + code + ' resent');
+  }
+});
+
+Deno.test('a worker that lost its lease finishes: untouched recipients stay pending, nobody is marked failed', async () => {
+  const db = fakeDb(['a', 'b', 'c']);
+  // nextBatch returns nothing (lease lost) although two recipients were never attempted
+  const r = await runCampaigns({ ...deps(db, okSender(db)), nextBatch: async (cid, n) => (db.delivered.length ? [] : await db.nextBatch(cid, 1)) });
+  eq(statuses(db), { a: 'sent', b: 'pending', c: 'pending' });
+  eq([db.camps.get('c1')!.status, r.released, r.finished], ['sending', 1, 0]);
+  // the next run continues with exactly the two remaining
+  await runCampaigns(deps(db, okSender(db)));
+  eq([statuses(db), db.delivered.sort()], [{ a: 'sent', b: 'sent', c: 'sent' }, ['a', 'b', 'c']]);
 });
 
 Deno.test('timeout -> unknown, never sent again (no duplicate notification)', async () => {
@@ -125,6 +149,13 @@ Deno.test('database error mid-campaign -> handed back, counted as error, other c
   eq([r.errors, statuses(db, 'c1'), db.camps.get('c2')!.status], [1, { a: 'unknown' }, 'sent']);
 });
 
+Deno.test('wallet sync with no time left does not even take leases', async () => {
+  let claimed = false;
+  const r = await syncPendingCards({ claim: async () => { claimed = true; return []; }, loadCustomer: async () => ({}), patch: async () => ({ status: 200 }),
+    done: async () => {}, failed: async () => {}, deadline: () => true });
+  eq([claimed, r.deadline, r.claimed], [false, true, 0]);
+});
+
 Deno.test('wallet sync stops at the time budget and gives the rest back', async () => {
   const done: string[] = [], released: string[] = [];
   let i = 0;
@@ -132,7 +163,7 @@ Deno.test('wallet sync stops at the time budget and gives the rest back', async 
     claim: async () => [{ id: 'a', version: 1 }, { id: 'b', version: 1 }, { id: 'c', version: 1 }],
     loadCustomer: async (id) => ({ id }), patch: async () => ({ status: 200 }),
     done: async (id) => { done.push(id); }, failed: async () => {}, release: async (id) => { released.push(id); },
-    deadline: () => i++ >= 1,
+    deadline: () => i++ >= 2,   // call 1 = before claiming, call 2 = before card a, call 3 = before card b
   });
   eq([r.synced, r.deadline, done, released], [1, true, ['a'], ['b', 'c']]);
 });
@@ -142,8 +173,9 @@ Deno.test('run status: ok / partial / failed are reported truthfully', () => {
   const w0 = { claimed: 0, synced: 0, not_in_wallet: 0, failed: 0, aborted: false };
   eq(runStatus(c0, w0), 'ok');
   eq(runStatus({ ...c0, unknown: 1 }, w0), 'partial');
-  eq(runStatus({ ...c0, deadline: true }, w0), 'partial');
+  eq(runStatus({ ...c0, deadline: true, released: 1 }, { ...w0, deadline: true }), 'ok');   // stopping at the time budget is progress, not a failure
   eq(runStatus({ ...c0, finished: 1, incomplete: 1 }, w0), 'partial');
+  eq(runStatus({ ...c0, auth_error: true }, w0), 'partial');
   eq(runStatus(c0, { ...w0, aborted: true }), 'partial');
   eq(runStatus({ error: 'campaigns_unavailable' }, w0), 'partial');
   eq(runStatus({ error: 'x' }, { error: 'y' }), 'failed');

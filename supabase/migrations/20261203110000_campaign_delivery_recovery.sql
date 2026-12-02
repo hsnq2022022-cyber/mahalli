@@ -177,9 +177,11 @@ begin
   return n;
 end $$;
 
--- end of a worker's turn on a campaign. Returns 'complete' | 'partial' (closed), 'sending' (released) or 'not_owner'.
--- p_release = stop early (time budget or credentials): the campaign
--- stays 'sending' and is resumable at once, without spending one of its 5 attempts.
+-- end of a worker's turn on a campaign. Returns 'complete' | 'partial' (closed), 'sending' (handed back) or 'not_owner'.
+-- A campaign is closed ONLY when every recipient has a final state. If anyone is still pending or in flight (time
+-- budget, credentials refused, a worker that lost its lease or hit an error) it is handed back instead: untouched
+-- recipients stay pending for the next run and in-flight ones become 'unknown'. p_release = deliberate stop: the
+-- attempt is not counted; any other early return counts it, so a campaign that keeps failing ends after 5 claims.
 create or replace function public.campaign_finish(p_campaign uuid, p_owner uuid, p_release boolean default false, p_reason text default null)
 returns text language plpgsql security definer set search_path = '' as $$
 declare left_over int;
@@ -188,17 +190,45 @@ begin
   if not found then return 'not_owner'; end if;
   select count(*) into left_over from public.campaign_deliveries
     where campaign_id = p_campaign and status in ('pending', 'sending');
-  if left_over > 0 and p_release then
+  if left_over > 0 then
     -- the worker records every result before finishing; anything still in flight here is unaccounted for
     update public.campaign_deliveries set status = 'unknown', last_error = 'unrecorded', updated_at = now()
       where campaign_id = p_campaign and status = 'sending';
-    update public.campaigns set lease_until = now() - interval '1 second', attempts = greatest(attempts - 1, 0),
-        last_error = left(p_reason, 200)
+    update public.campaigns set lease_until = now() - interval '1 second',
+        attempts = case when p_release then greatest(attempts - 1, 0) else attempts end,
+        last_error = left(coalesce(p_reason, 'handed_back'), 200)
       where id = p_campaign;
     return 'sending';
   end if;
   return public._campaign_finalize(p_campaign, p_reason);
 end $$;
+
+-- Tenants (the API roles) must not write worker-owned state: it drives recovery and the operational alerts.
+-- INSERT: the worker columns start empty and a client cannot create a 'sending' campaign.
+-- UPDATE: the worker columns keep their old values. The browser app never writes them (it sends audience, text,
+-- schedule, status 'sent'/'scheduled' and counters only), so its behaviour is unchanged.
+create or replace function public._campaigns_guard() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    if new.status = 'sending' and (tg_op = 'INSERT' or old.status is distinct from 'sending') then
+      raise exception 'not allowed';
+    end if;
+    if tg_op = 'INSERT' then
+      new.lease_owner := null; new.lease_until := null; new.attempts := 0; new.started_at := null;
+      new.finished_at := null; new.outcome := null; new.last_error := null;
+    else
+      new.lease_owner := old.lease_owner; new.lease_until := old.lease_until; new.attempts := old.attempts;
+      new.started_at := old.started_at; new.finished_at := old.finished_at; new.outcome := old.outcome;
+      new.last_error := old.last_error;
+    end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public._campaigns_guard() from public, anon, authenticated;
+drop trigger if exists campaigns_guard on public.campaigns;
+create trigger campaigns_guard before insert or update on public.campaigns
+  for each row execute function public._campaigns_guard();
 
 revoke all on function public._campaign_finalize(uuid, text), public.claim_campaigns(uuid, int, int),
   public.campaign_next_batch(uuid, uuid, int, int), public.campaign_record(uuid, uuid, jsonb),
