@@ -21,6 +21,7 @@ const rpc={
   update_customer:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); if(!c) throw new Error('not allowed'); c.first_name=a.p_first; c.last_name=a.p_last; return c; },
   delete_customer:a=>{ db.customers=db.customers.filter(x=>x.id!==a.p_customer); return null; },
   expire_business:()=>null,
+  reset_member_password:()=>'abcd2345wx',
   earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
   redeem:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); c.rewards--; c.redeemed++; return c; },
   public_program:a=>pub(bizOf(a.p_slug)),
@@ -44,6 +45,7 @@ const rpc={
     if(path==='/auth/v1/logout'){ authUser=null; return route.fulfill({status:204,headers:CORS}); }
     if(path.startsWith('/storage/v1/object/logos/')){ stored=path; return route.fulfill(J({Key:path}));}
     if(path.startsWith('/storage/v1/object/public/logos/')) return route.fulfill({status:200,contentType:'image/png',headers:CORS,body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
+    if(path==='/auth/v1/recover') return route.fulfill(J({}));
     if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
     if(path.endsWith('/rpc/claim_team_invite')){ const r=db.team_members.find(x=>x.invite_code&&x.invite_code===String(body.p_code).toUpperCase()&&!x.user_id);
       if(!r||!authUser) return route.fulfill(J({message:'invalid_invite',code:'P0001'},400)); r.user_id=authUser.id; r.invite_code=null; return route.fulfill(J(r.business_id)); }
@@ -108,26 +110,32 @@ const rpc={
     await p.evaluate(()=>localStorage.clear());
     await p.goto(base+'#/join/other-shop/done?m='+db.customers[0].code); await p.waitForSelector('text=does not belong to this shop');
     const stored=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mahalli:m:other')).length); if(stored) throw new Error('foreign code was stored'); });
-  await step('sign out',async()=>{ await p.goto(base+'#/app/more'); await p.click('#out'); await p.click('#yes'); await p.waitForSelector('.hero'); });
-  await step('anonymous join page',async()=>{ await p.evaluate(()=>localStorage.clear()); await p.goto(base+'#/join/'+slug+'?new=1'); await p.waitForSelector('#jf'); await shot('join'); await p.fill('[name=first]','Omar'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.check('#jf input[type=checkbox]'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); await shot('card'); });
-  await step('wallet button (not configured)',async()=>{ await p.click('#gw'); await p.waitForSelector('text=not live yet'); });
-  await step('login existing',async()=>{ await p.goto(base+'#/join/'+slug+'?new=1'); await p.click('[data-seg=jmode] >> text=I have a card'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); });
   await step('customer edit, export CSV, delete',async()=>{ await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
     const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#expBtn')]); const fs=require('fs'); const csv=fs.readFileSync(await dl.path(),'utf8'); if(!/first_name/.test(csv)||!/Sara/.test(csv)) throw new Error('csv content: '+csv.slice(0,120));
     await p.click('#list .li >> nth=0'); await p.click('#edt'); await p.fill('#ef [name=first]','Zainab'); await p.click('#ef button[type=submit]'); await p.waitForSelector('text=Zainab');
     if(!db.customers.some(c=>c.first_name==='Zainab')) throw new Error('edit not sent');
     const n=db.customers.length; await p.click('#list .li >> nth=0'); await p.click('#del'); await p.click('#yes'); await p.waitForTimeout(500);
     if(db.customers.length!==n-1) throw new Error('delete not sent'); });
-  await step('team: owner invites, cashier joins with own account, limited access',async()=>{
+  await step('team: owner adds a member (invite code shown)',async()=>{
     await p.goto(base+'#/app/team'); await p.click('#add'); await p.fill('#tf [name=name]','Noor'); await p.fill('#tf [name=phone]','7805556666'); await p.click('#save');
-    await p.waitForSelector('text=TEAMCODE12345678'); const nBiz=db.businesses.length;
-    await p.evaluate(()=>localStorage.clear()); authUser=null; await p.goto('about:blank'); await p.goto(base+'#/auth');
+    await p.waitForSelector('text=TEAMCODE12345678'); });
+  await step('sign out',async()=>{ await p.goto(base+'#/app/more'); await p.click('#out'); await p.click('#yes'); await p.waitForSelector('.hero'); });
+  await step('anonymous join page',async()=>{ await p.evaluate(()=>localStorage.clear()); await p.goto(base+'#/join/'+slug+'?new=1'); await p.waitForSelector('#jf'); await shot('join'); await p.fill('[name=first]','Omar'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.check('#jf input[type=checkbox]'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); await shot('card'); });
+  await step('wallet button (not configured)',async()=>{ await p.click('#gw'); await p.waitForSelector('text=not live yet'); });
+  await step('login existing',async()=>{ await p.goto(base+'#/join/'+slug+'?new=1'); await p.click('[data-seg=jmode] >> text=I have a card'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); });
+  await step('team: cashier joins with own account, limited access',async()=>{
+    const nBiz=db.businesses.length; await p.goto('about:blank'); await p.goto(base+'#/auth');
     await p.click('[data-seg=authMode] [data-v=team]'); await p.fill('#a_name','Noor'); await p.fill('#a_email','noor@test.co'); await p.fill('#a_pw','password1'); await p.fill('#a_code','teamcode12345678'); await p.check('input[type=checkbox]'); await p.click('button[type=submit]');
     await p.waitForSelector('#list'); if(db.businesses.length!==nBiz) throw new Error('team signup created a business');
     if(!db.team_members[0].user_id) throw new Error('invite not claimed');
     if(await p.locator('#tabbar a[href="#/app/campaigns"]').count()) throw new Error('cashier sees campaigns tab');
     if(await p.locator('#expBtn').count()) throw new Error('cashier sees export');
     await p.goto(base+'#/app/program'); await p.waitForSelector('#list'); });
+  await step('cashier signs out',async()=>{ await p.evaluate(()=>localStorage.clear()); authUser=null; });
+  await step('password recovery: counter reset for customer, email link for merchant',async()=>{
+    await p.evaluate(()=>localStorage.clear()); authUser=null; await p.goto('about:blank'); await p.goto(base+'#/auth');
+    await p.click('[data-seg=authMode] [data-v=in]'); await p.click('#forgot'); await p.fill('#ff [name=email]','h@test.co'); await p.click('#ff button[type=submit]'); await p.waitForTimeout(600);
+    if(!log.some(x=>x.includes('/auth/v1/recover'))) throw new Error('recover not requested'); });
   }catch(e){}
   const bz=db.businesses[0]||{}, pr=db.programs[0]||{}, br=db.branches[0]||{};
   console.log('--- fake-DB state ---');

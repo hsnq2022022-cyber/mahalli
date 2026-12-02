@@ -203,6 +203,7 @@ function countrySelect(name,value,{dial=false}={}){
    - Config rows (business/program/design) and collections are diff-synced
    - Balances change ONLY through server RPCs (earn / redeem / add_customer)
    ============================================================ */
+const CAME_WITH_CODE=/[?&]code=/.test(location.search);
 const SB = (()=>{ const c=window.MAHALLI_CONFIG; if(!c||!window.supabase) return null;
   try{ return window.supabase.createClient(c.supabaseUrl,c.supabaseKey,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}); }catch(e){ console.error(e); return null; } })();
 const isCloud = () => !!(SB && S.cloud);
@@ -620,6 +621,7 @@ route('auth',()=>{
       `:''}
       ${mode!=='in'?`<label class="check-row"><input type="checkbox" required> <span>${t('r_auth.7')} <a class="link" href="#/terms">${t('r_auth.8')}</a> ${t('r_auth.9')}<a class="link" href="#/privacy">${t('r_auth.10')}</a>.</span></label>`:''}
       <button class="btn btn-primary btn-block" type="submit">${mode==='up'?t('r_auth.11'):mode==='team'?t('r_auth.teamBtn'):t('r_auth.12')}</button>
+      ${mode==='in'?`<button type="button" class="btn btn-ghost btn-block" id="forgot">${t('r_auth.forgot')}</button>`:''}
     </form>`;
   return {html:`<div class="view">
     ${topbar('',{back:'#/',lang:true})}
@@ -636,7 +638,15 @@ route('auth',()=>{
       $('#authS',root).textContent=mode==='up'?t('r_auth.20'):mode==='team'?t('r_auth.teamS'):t('r_auth.21');
       $('#formHost',root).innerHTML=form(); $('#authMsg',root).innerHTML=''; wire();
     };
-    const wire=()=>{ $('#authForm',root).onsubmit=submit; };
+    const wire=()=>{ $('#authForm',root).onsubmit=submit; if($('#forgot',root)) $('#forgot',root).onclick=forgotSheet; };
+    const forgotSheet=()=>openSheet(t('r_auth.forgot'),`<form id="ff" class="stack"><p class="small muted">${t('r_auth.forgotT')}</p>
+        <div class="field"><label>${t('r_auth.13')}</label><input class="input ltr" style="text-align:left" name="email" type="email" required autocomplete="email"></div>
+        <button class="btn btn-primary btn-block" type="submit">${t('r_auth.forgotSend')}</button></form>`,'',
+      sh=>{ const em=$('#authForm [name=email]',root); if(em&&em.value) $('#ff [name=email]',sh).value=em.value;
+        $('#ff',sh).onsubmit=async e=>{ e.preventDefault(); const email=new FormData(e.target).get('email').trim(); if(!SB) return;
+          try{ localStorage.setItem('mahalli:recovery',String(Date.now()));
+            const {error}=await SB.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname}); if(error) throw error;
+            closeSheet(); toast(t('r_auth.forgotSent')); }catch(err){ toast(errMsg(err)); } }; });
     const submit=async e=>{
       e.preventDefault();
       if(!SB){ toast(t('r_auth.22')); return; }
@@ -885,9 +895,10 @@ function customerSheet(c,after){
       <div class="li"><span class="ic">${icon('phone')}</span><span class="tx"><b class="ltr align-s">${country(c.cc).dial} ${esc(c.phone)}</b><span>${t('customerSheet.10')} ${relTime(c.joined)} · ${c.source==='qr'?t('customerSheet.5'):t('customerSheet.6')}</span></span></div>
       ${hist.map(e=>`<div class="li"><span class="ic">${icon(e.kind==='redeem'?'gift':e.kind==='join'?'userplus':'sparkle')}</span><span class="tx"><b>${label[e.kind]}${e.kind==='earn'&&e.amount>1?' '+fmt(e.amount):''}</b><span>${relTime(e.at)}</span></span></div>`).join('')}
     </div>`,
-    `<button class="btn btn-ghost" id="edt">${icon('edit')} ${t('customerSheet.edit')}</button>${isOwner()?`<button class="btn btn-ghost" id="del">${icon('trash')} ${t('customerSheet.del')}</button>`:''}<button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
+    `<button class="btn btn-ghost" id="edt">${icon('edit')} ${t('customerSheet.edit')}</button>${isCloud()?`<button class="btn btn-ghost" id="pw">${icon('shield')} ${t('customerSheet.pw')}</button>`:''}${isOwner()?`<button class="btn btn-ghost" id="del">${icon('trash')} ${t('customerSheet.del')}</button>`:''}<button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
     sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after);
-      $('#edt',sh).onclick=()=>editCustomerSheet(c,after); if($('#del',sh)) $('#del',sh).onclick=()=>deleteCustomerSheet(c,after); });
+      $('#edt',sh).onclick=()=>editCustomerSheet(c,after); if($('#del',sh)) $('#del',sh).onclick=()=>deleteCustomerSheet(c,after);
+      if($('#pw',sh)) $('#pw',sh).onclick=()=>resetPasswordSheet(c); });
 }
 function editCustomerSheet(c,after){
   openSheet(t('customerSheet.edit'),`<form id="ef" class="stack"><div class="grid-2">
@@ -901,6 +912,16 @@ function editCustomerSheet(c,after){
         c.first=first; c.last=last; if(!isCloud()) save();
         closeSheet(); toast(t('customerSheet.saved')); if(after) after();
       }catch(err){ toast(errMsg(err)); } }; });
+}
+function resetPasswordSheet(c){
+  openSheet(t('customerSheet.pw'),`<div class="empty" style="padding:8px"><div class="ic">${icon('shield')}</div><b>${esc(fullName(c))}</b><span>${t('customerSheet.pwq')}</span></div>`,
+    `<button class="btn btn-ghost" data-close-sheet>${t('customerSheet.cancel')}</button><button class="btn btn-primary" id="yes">${t('customerSheet.pw')}</button>`,
+    sh=>{ $('#yes',sh).onclick=async()=>{ try{
+      const {data,error}=await SB.rpc('reset_member_password',{p_customer:c.id}); if(error) throw error;
+      closeSheet();
+      openSheet(t('customerSheet.pw'),`<p class="small muted">${t('customerSheet.pwNote')}</p><div class="card center"><b class="ltr" style="font-size:22px;letter-spacing:2px">${esc(String(data))}</b></div>`,
+        `<button class="btn btn-primary" data-close-sheet>${t('r_app_team.done')}</button>`);
+    }catch(err){ toast(errMsg(err)); } }; });
 }
 function deleteCustomerSheet(c,after){
   openSheet(t('customerSheet.del'),`<div class="empty" style="padding:8px"><div class="ic">${icon('trash')}</div><b>${esc(fullName(c))}</b><span>${t('customerSheet.delq')}</span></div>`,
@@ -1563,5 +1584,16 @@ async function boot(){
     SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); toast(t('boot.1')); go('#/auth'); } });
   }
   render();
+  // arrived through the password-reset email in the browser that asked for it (valid for one hour)
+  const askedAt=Number(localStorage.getItem('mahalli:recovery')||0);
+  if(CAME_WITH_CODE&&askedAt&&Date.now()-askedAt<3600000&&S.cloud&&S.user) newPasswordSheet();
+}
+function newPasswordSheet(){
+  openSheet(t('r_auth.newpw'),`<form id="npf" class="stack"><div class="field"><label>${t('r_auth.14')}</label>
+      <input class="input ltr" style="text-align:left" name="password" type="password" required minlength="8" autocomplete="new-password"><span class="hint">${t('r_auth.6b')}</span></div>
+    <button class="btn btn-primary btn-block" type="submit">${t('r_auth.newpwSave')}</button></form>`,'',
+    sh=>{ $('#npf',sh).onsubmit=async e=>{ e.preventDefault(); const pw=new FormData(e.target).get('password');
+      try{ const {error}=await SB.auth.updateUser({password:pw}); if(error) throw error;
+        localStorage.setItem('mahalli:recovery',''); closeSheet(); toast(t('r_auth.newpwDone')); }catch(err){ toast(errMsg(err)); } }; });
 }
 boot();
