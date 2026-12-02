@@ -1,5 +1,7 @@
 # MAHALLI (محلي) — project context and rules for coding agents
 
+**Start here:** read `docs/STATUS.md` (current state, what is pending, next steps) before doing anything. Keep it updated when you finish a task. Do not read `site/app.js` or `site/i18n-*.js` whole; search for what you need.
+
 Digital loyalty cards (stamps or points) for local shops. The customer needs **no app**: they scan the shop's QR code, sign up on a web page, and the card is added to **Google Wallet**. Shop owners use a mobile-style web dashboard.
 
 ## What is deployed
