@@ -126,6 +126,7 @@ async function run(lang) {
   await closeSheet();
   await step('team', async () => { await go('#/app/team'); });
   await step('team-sheet', async () => { await page.click('#add'); await page.waitForSelector('#tf'); });
+  await step('reports', async () => { await go('#/app/reports'); await page.click('[data-seg=rdays] [data-v="7"]'); await page.click('[data-seg=rdays] [data-v="90"]'); });
   await closeSheet();
   await step('settings', async () => { await go('#/app/settings'); });
   await step('subscription', async () => { await go('#/app/subscription'); });

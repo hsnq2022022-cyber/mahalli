@@ -323,6 +323,17 @@ async function createBusiness(user){
   throw new Error('slug');
 }
 
+// PostgREST returns at most 1000 rows per request: read the first page with the total count, then the rest in parallel batches
+async function fetchAll(make,max=100000,page=1000){
+  const f=await make({count:'exact'}).range(0,page-1); if(f.error) return f;
+  const total=Math.min(f.count??f.data.length,max); let rows=f.data; const starts=[];
+  for(let st=page;st<total;st+=page) starts.push(st);
+  for(let i=0;i<starts.length;i+=6){
+    const rs=await Promise.all(starts.slice(i,i+6).map(st=>make({}).range(st,Math.min(st+page,total)-1)));
+    for(const r of rs){ if(r.error) return r; rows=rows.concat(r.data); }
+  }
+  return {data:rows,error:null};
+}
 async function loadCloud(user){
   S=freshState(); S.cloud=true;
   const meta=user.user_metadata||{};
@@ -349,7 +360,8 @@ async function loadCloud(user){
   const q=(tt)=>SB.from(tt).select('*').eq('business_id',bid);
   const [prog,des,br,tm,cu,ev,ca,sg]=await Promise.all([
     q('programs').maybeSingle(), q('card_designs').maybeSingle(), q('branches').order('created_at'), q('team_members').order('created_at'),
-    q('customers').order('joined_at',{ascending:false}).limit(2000), q('events').order('created_at',{ascending:false}).limit(5000),
+    fetchAll(o=>SB.from('customers').select('*',o).eq('business_id',bid).order('joined_at',{ascending:false}).order('id')),
+    fetchAll(o=>SB.from('events').select('*',o).eq('business_id',bid).order('created_at',{ascending:false}).order('id'),10000),
     q('campaigns').order('created_at'), q('segments').order('created_at')]);
   for(const r of [prog,des,br,tm,cu,ev,ca,sg]) if(r.error) throw r.error;
   Object.assign(S.business,{id:biz.id,name:biz.name,slug:biz.slug,type:biz.type,country:biz.country,currency:biz.currency,timezone:biz.timezone,defaultLang:biz.default_lang,langs:biz.langs});
@@ -815,7 +827,7 @@ function showJoinQR(){
 /* ---------- App: Customers ---------- */
 route('app/customers',(q)=>{
   const filters=[['all',t('r_app_customers.1'),()=>true],['near',t('r_app_customers.2'),SEGMENT_TEMPLATES[2].test],['reward',t('r_app_customers.3'),SEGMENT_TEMPLATES[3].test],['drifting',t('r_app_customers.4'),c=>daysSince(c.lastVisit)>21],['new',t('r_app_customers.5'),SEGMENT_TEMPLATES[5].test]];
-  let f=q.get('f')||'all', term='';
+  let f=q.get('f')||'all', term='', shown=100;
   return {html:`<div class="view">
     ${topbar(t('r_app_customers.6'),{sub:`${fmt(S.customers.length)} ${t('r_app_customers.7')}`,actions:`<button class="icon-btn" id="qrBtn" aria-label="${t('r_app_customers.8')}">${icon('qr')}</button>${isOwner()?`<button class="icon-btn" id="expBtn" aria-label="${t('r_app_customers.exp')}">${icon('send')}</button>`:''}<button class="icon-btn" id="addBtn" aria-label="${t('r_app_customers.9')}">${icon('userplus')}</button>`})}
     <div class="body with-tabs">
@@ -827,16 +839,16 @@ route('app/customers',(q)=>{
     const draw=()=>{
       const fn=filters.find(x=>x[0]===f)[2];
       $('#chips',root).innerHTML=filters.map(([k,l,tt])=>`<button class="chip ${k===f?'on':''}" data-f="${k}">${l}<em>${fmt(S.customers.filter(tt).length)}</em></button>`).join('');
-      const items=S.customers.filter(fn).filter(c=>!term||(fullName(c)+c.phone+c.code).toLowerCase().includes(term));
+      const all=S.customers.filter(fn).filter(c=>!term||(fullName(c)+c.phone+c.code).toLowerCase().includes(term)), items=all.slice(0,shown);
       $('#list',root).innerHTML = items.length? `<div class="list">${items.map(c=>`<button class="li" data-c="${c.id}"><span class="avatar">${esc(initials(c))}</span>
         <span class="tx"><b>${esc(fullName(c))}</b><span>${c.rewards?t('r_app_customers.11'):''}${fmt(c.balance)}/${fmt(S.program.required)} ${unitLabel()} · ${c.lastVisit?relTime(c.lastVisit):t('r_app_customers.12')}</span></span>
-        <span style="width:44px"><span class="progress" style="display:block;height:6px"><i style="width:${c.balance/S.program.required*100}%"></i></span></span></button>`).join('')}</div>`
+        <span style="width:44px"><span class="progress" style="display:block;height:6px"><i style="width:${c.balance/S.program.required*100}%"></i></span></span></button>`).join('')}</div>${all.length>shown?`<button class="btn btn-ghost btn-block" id="moreC" style="margin-top:8px">${t('r_app_customers.more')} (${fmt(all.length-shown)})</button>`:''}`
         : `<div class="empty"><div class="ic">${icon('users')}</div><b>${S.customers.length?t('r_app_customers.13'):t('r_app_customers.14')}</b><span>${S.customers.length?t('r_app_customers.15'):t('r_app_customers.16')}</span>${S.customers.length?'':`<button class="btn btn-primary btn-sm" style="margin-top:8px" id="emptyAdd">${icon('plus')} ${t('r_app_customers.9')}</button>`}</div>`;
       $('#emptyAdd',root)&&($('#emptyAdd',root).onclick=addCustomerSheet);
     };
-    $('#chips',root).onclick=e=>{const b=e.target.closest('.chip'); if(b){f=b.dataset.f;draw();}};
-    $('#q',root).oninput=e=>{term=e.target.value.trim().toLowerCase();draw();};
-    $('#list',root).onclick=e=>{const b=e.target.closest('[data-c]'); if(b) customerSheet(S.customers.find(c=>c.id===b.dataset.c), draw);};
+    $('#chips',root).onclick=e=>{const b=e.target.closest('.chip'); if(b){f=b.dataset.f;shown=100;draw();}};
+    $('#q',root).oninput=e=>{term=e.target.value.trim().toLowerCase();shown=100;draw();};
+    $('#list',root).onclick=e=>{ if(e.target.closest('#moreC')){ shown+=100; draw(); return; } const b=e.target.closest('[data-c]'); if(b) customerSheet(S.customers.find(c=>c.id===b.dataset.c), draw);};
     $('#addBtn',root).onclick=()=>addCustomerSheet(draw);
     if($('#expBtn',root)) $('#expBtn',root).onclick=exportCustomersCSV;
     $('#qrBtn',root).onclick=showJoinQR;
@@ -1077,6 +1089,50 @@ route('app/campaigns',()=>{
 });
 
 /* ---------- App: Segments ---------- */
+route('app/reports',()=>{
+  let days=30, data=null;
+  return {html:`<div class="view">
+    ${topbar(t('r_app_report.title'),{back:'#/app/more'})}
+    <div class="body">
+      ${seg('rdays',[['7',t('r_app_report.days',{p0:7})],['30',t('r_app_report.days',{p0:30})],['90',t('r_app_report.days',{p0:90})]],'30')}
+      <div id="rep"></div>
+    </div></div>`,
+  mount(root){
+    const load=async()=>{
+      try{
+        if(isCloud()){ const {data:r,error}=await SB.rpc('business_report',{p_business:S.business.id,p_days:days}); if(error) throw error; data=r; }
+        else{   // demo account: computed from the local events (no branch/cashier attribution there)
+          const since=new Date(); since.setHours(0,0,0,0); since.setDate(since.getDate()-days+1); const ev=S.events.filter(e=>e.at>=since.getTime());
+          const daily=[]; for(let i=0;i<days;i++){ const d0=new Date(since); d0.setDate(d0.getDate()+i); const d1=d0.getTime()+864e5, inDay=ev.filter(e=>e.at>=d0.getTime()&&e.at<d1);
+            daily.push({d:d0.toISOString().slice(0,10),earn:inDay.filter(e=>e.kind==='earn').length,redeem:inDay.filter(e=>e.kind==='redeem').length,joined:inDay.filter(e=>e.kind==='join').length}); }
+          data={days,totals:{visits:ev.filter(e=>e.kind==='earn').length,redeem:ev.filter(e=>e.kind==='redeem').length,joined:ev.filter(e=>e.kind==='join').length,
+            active:new Set(ev.filter(e=>e.kind==='earn').map(e=>e.cid)).size},daily,branches:[],staff:[]};
+        }
+        draw();
+      }catch(err){ $('#rep',root).innerHTML=`<div class="empty"><b>${esc(errMsg(err))}</b></div>`; }
+    };
+    const draw=()=>{
+      const T=data.totals; let pts=data.daily.map(x=>({l:x.d.slice(5),v:x.earn}));
+      if(pts.length>31){ const w=[]; for(let i=0;i<pts.length;i+=7){ const c=pts.slice(i,i+7); w.push({l:c[0].l,v:c.reduce((a,x)=>a+x.v,0)}); } pts=w; }   // 90 days: weekly bars
+      const max=Math.max(1,...pts.map(x=>x.v));
+      const roleName=r=>r==='owner'?t('r_app_report.owner'):r==='manager'?t('r_app_team.5'):t('r_app_team.4');
+      const rows=(arr,name,sub)=>arr.length?`<div class="list">${arr.map(x=>`<div class="li"><span class="tx"><b>${esc(name(x))}</b><span>${sub(x)}</span></span><span class="pill">${fmt(x.visits)}</span></div>`).join('')}</div>`
+        :`<p class="small muted">${t('r_app_report.none')}</p>`;
+      $('#rep',root).innerHTML=`<div class="stats3" style="grid-template-columns:repeat(2,1fr)">
+          <div class="kpi"><span class="l">${icon('sparkle')} ${t('r_app_report.visits')}</span><div class="v">${fmt(T.visits)}</div></div>
+          <div class="kpi"><span class="l">${icon('gift')} ${t('r_app_report.redeem')}</span><div class="v">${fmt(T.redeem)}</div></div>
+          <div class="kpi"><span class="l">${icon('users')} ${t('r_app_report.joined')}</span><div class="v">${fmt(T.joined)}</div></div>
+          <div class="kpi"><span class="l">${icon('chart')} ${t('r_app_report.active')}</span><div class="v">${fmt(T.active)}</div></div></div>
+        <div class="card"><div class="card-h"><h3 class="h-md">${t('r_app_report.daily')}</h3></div>
+          <div class="bars">${pts.map(x=>`<div class="bar"><i style="height:${x.v/max*100}%"></i></div>`).join('')}</div></div>
+        ${isCloud()?`<div class="section-t"><h3>${t('r_app_report.branches')}</h3></div>${rows(data.branches,x=>x.name,x=>`${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}
+          <div class="section-t"><h3>${t('r_app_report.staff')}</h3></div>${rows(data.staff,x=>x.name==='owner'?t('r_app_report.owner'):x.name,x=>`${roleName(x.role)} · ${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}`:''}`;
+    };
+    bindSeg(root,'rdays',v=>{ days=Number(v); load(); });
+    load();
+  }};
+});
+
 route('app/segments',()=>({html:`<div class="view">
     ${topbar(t('r_app_segments.1'),{back:'#/app/more',sub:t('r_app_segments.2')})}
     <div class="body">
@@ -1105,7 +1161,7 @@ route('app/more',()=>({html:`<div class="view">
         <span class="pill ${S.program.status==='active'?'ok':'warn'}"><span class="dot"></span>${S.program.status==='active'?t('r_app_more.2'):t('r_app_more.3')}</span></div>
       ${isOwner()?`      <div class="section-t"><h3>${t('r_app_more.20')}</h3></div>
       <div class="list">
-        ${[['app/program','gift',t('r_app_more.4'),t('r_app_more.5')],['app/designer','palette',t('r_app_more.6'),t('r_app_more.7')],['app/branches','pin',t('r_app_more.8'),`${fmt(S.branches.length)} ${t('r_app_more.9')}`],['app/team','team',t('r_app_more.10'),`${fmt(S.team.length)} ${t('r_app_more.11')}`],['app/segments','target',t('r_app_more.12'),`${fmt(S.segments.length)} ${t('r_app_more.13')}`],['app/settings','sliders',t('r_app_more.14'),t('r_app_more.15')],['app/subscription','wallet',t('r_app_more.16'),t('r_app_more.17')]]
+        ${[['app/program','gift',t('r_app_more.4'),t('r_app_more.5')],['app/designer','palette',t('r_app_more.6'),t('r_app_more.7')],['app/branches','pin',t('r_app_more.8'),`${fmt(S.branches.length)} ${t('r_app_more.9')}`],['app/team','team',t('r_app_more.10'),`${fmt(S.team.length)} ${t('r_app_more.11')}`],['app/segments','target',t('r_app_more.12'),`${fmt(S.segments.length)} ${t('r_app_more.13')}`],['app/reports','chart',t('r_app_more.rep'),t('r_app_more.repd')],['app/settings','sliders',t('r_app_more.14'),t('r_app_more.15')],['app/subscription','wallet',t('r_app_more.16'),t('r_app_more.17')]]
           .map(([h,i,tt,s])=>`<a class="li" href="#/${h}"><span class="ic">${icon(i)}</span><span class="tx"><b>${tt}</b><span>${s}</span></span>${icon('chev','chev')}</a>`).join('')}
       </div>`:''}
       <div class="section-t"><h3>${t('r_app_more.21')}</h3></div>
