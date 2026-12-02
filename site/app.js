@@ -822,7 +822,7 @@ function addCustomerSheet(after){
         if(dup){ closeSheet(); toast(t('addCustomerSheet.14')); return customerSheet(dup,after); }
         btn.disabled=true;
         try{
-          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc,email:fd.get('email'),birthday:fd.get('birthday'),gender});
+          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc,email:fd.get('email'),gender});
           closeSheet(); toast(t('addCustomerSheet.15')); after&&after(); sendCardSheet(c);
         }catch(e){ btn.disabled=false; toast(errMsg(e)); }
       };
@@ -1306,9 +1306,9 @@ const loadingView = () => `<div class="view"><div class="body" style="justify-co
 const unavailableView = (msg,href='#/',label=t('unavailableView.1')) => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>${t('unavailableView.2')}</span><a class="btn btn-primary btn-sm" href="${href}">${label}</a></div></div></div>`;
 const memberKey = slug => 'mahalli:m:'+slug;
 
+const WALLET_URL_RE=/^https:\/\/pay\.google\.com\/gp\/v\/save\/[\w.-]+$/;   // never navigate anywhere else
 route('join',(q,slug)=>({html:loadingView(),async mount(root){
   try{
-    if(!q.get('new')){ const code=q.get('m')||localStorage.getItem(memberKey(slug)); if(code) return go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`); }
     const pub=await fetchPublic(slug);
     if(!root.isConnected) return;
     if(!pub){ root.innerHTML=unavailableView(S.cloud&&S.business.slug===slug?t('r_join.1'):t('r_join.2')); return; }
@@ -1326,7 +1326,7 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
           ${seg('jmode',[['new',t('r_join.7')],['login',t('r_join.8')]],'new')}
           <div id="jfHost"></div>
         </div>
-        <p class="tiny muted center">${t('r_join.10')} <a href="#/" class="link">${t('r_join.11')}</a> · ${t('r_join.12')} Google Wallet</p>
+        <p class="tiny muted center">${t('r_join.12')} Google Wallet</p>
       </div></div>`;
     const local=!S.cloud && S.user && S.business.slug===slug;
     const phoneField=`<div class="field"><label>${t('r_join.13')}</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required autocomplete="tel-national"></div></div>`;
@@ -1335,7 +1335,6 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
         <div class="grid-2"><div class="field"><label>${t('r_join.17')}</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
         <div class="field"><label>${t('r_join.18')}</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
         ${phoneField}${pwField('new')}
-        <div class="field"><label>${t('r_join.19')} <span class="muted">${t('r_join.20')}</span></label><input class="input" name="birthday" type="date"></div>
         <label class="check-row"><input type="checkbox" required><span>${t('r_join.21')} <a class="link" href="#/privacy">${t('r_join.22')}</a> ${t('r_join.23')}</span></label>
         <button class="btn btn-primary btn-block" type="submit">${t('r_join.24')}</button></form>`
       :`<form id="jf" class="stack">${phoneField}${pwField('login')}<button class="btn btn-primary btn-block" type="submit">${t('r_join.25')}</button></form>`;
@@ -1352,13 +1351,15 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
           code=(dup||await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc:fd.get('cc'),birthday:fd.get('birthday'),source:'qr'})).code;
         }else{
           const {data,error}=mode==='new'
-            ? await SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:fd.get('birthday')||null,p_password:pw})
+            ? await SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:null,p_password:pw})
             : await SB.rpc('member_login',{p_slug:slug,p_cc:fd.get('cc'),p_phone:phone,p_password:pw});
           if(error) throw error;
           if(data.error) throw new Error(data.error);
           code=data.code;
         }
-        localStorage.setItem(memberKey(slug),code);
+        // straight to Google Wallet; the done page is only the fallback (and the retry button)
+        const r=await callWallet('save-link',{code});
+        if(r&&r.url&&WALLET_URL_RE.test(r.url)){ location.href=r.url; return; }
         go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`);
       }catch(err){ btn.disabled=false; toast(errMsg(err)); } };
     bindSeg(root,'jmode',v=>{ mode=uiState.joinMode=v; draw(); });
@@ -1374,15 +1375,12 @@ route('join/done',(q,slug)=>({html:loadingView(),async mount(root){
     if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.1'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
     const {b,d,p}=card.pub;
     if(b.slug!==slug){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.3'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
-    localStorage.setItem(memberKey(slug),card.code);
     document.title=`${t('r_join_done.4')} ${b.name}`;
     root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
         <div class="join-lang join-lang-flow">${langSwitchHTML()}</div>
         <div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
           <h2 class="h-lg">${t('r_join_done.7',{p0:esc(card.first)})}</h2>
           <p class="small muted">${t('r_join_done.8')}</p></div>
-        ${passHTML({d,p,b,name:shortName({first:card.first,last:card.last}),count:card.balance,code:card.code})}
-        ${card.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${t('r_join_done.5',{p0:fmt(card.rewards)})}</b><span>${esc(rewardTextFor(p,b.currency))} — ${t('r_join_done.6')}</span></div></div>`:''}
         <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
         <p class="tiny muted center">${t('r_join_done.9')}</p>
       </div></div>`;
@@ -1392,7 +1390,7 @@ route('join/done',(q,slug)=>({html:loadingView(),async mount(root){
       const btn=$('#gw',root); btn.disabled=true;
       const r=await callWallet('save-link',{code:card.code});
       btn.disabled=false;
-      if(r.url&&/^https:\/\/pay\.google\.com\/gp\/v\/save\/[\w.-]+$/.test(r.url)){ location.href=r.url; return; }   // never navigate anywhere else
+      if(r.url&&WALLET_URL_RE.test(r.url)){ location.href=r.url; return; }   // never navigate anywhere else
       if(r.error==='wallet_not_configured'||r.error==='offline'||!r.error||(!S.cloud&&S.user)){
         openSheet('Google Wallet',`<div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>${t('r_join_done.10')}</b>
           <span>${t('r_join_done.11')}</span></div>`,

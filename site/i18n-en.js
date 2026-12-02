@@ -599,7 +599,7 @@
 "r_join_done.6":"Show your card to the cashier",
 "r_join_done.7":"Welcome {p0}! Your card is ready",
 "r_join_done.8":"Add it to your wallet and show it to the cashier on every visit.",
-"r_join_done.9":"Keep this page: you can open it from the same link at any time.",
+"r_join_done.9":"If Google Wallet did not open, tap the button above.",
 "r_join_done.10":"Direct adding is not live yet",
 "r_join_done.11":"The Google Wallet connection is waiting to be activated. Keep this page: your card stays here and you can add it to your wallet as soon as it is live.",
 "r_join_done.12":"OK",
