@@ -1,0 +1,117 @@
+/* Cloud code paths (sign-up, sync, RPC, join page, XSS, stale tab, card fixation) against an IN-MEMORY FAKE of Supabase.
+   It validates the client logic only; it does not prove the real backend works.
+   Run: node site/tests/e2e-cloud-mock.js   (MOBILE=1 for a phone viewport, SHOTS=dir for screenshots) */
+// Browser test of the CLOUD code paths against an in-memory fake of Supabase (client-logic check only).
+const {chromium}=require('playwright'); const crypto=require('crypto');
+const path=require('path'); const SP=process.env.SHOTS||process.argv[2]||'/tmp';
+const uuid=()=>crypto.randomUUID();
+const db={businesses:[],programs:[],card_designs:[],branches:[],team_members:[],segments:[],campaigns:[],customers:[],events:[]};
+const log=[]; let authUser=null;
+const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','access-control-expose-headers':'*'};
+const J=(o,s=200)=>({status:s,headers:{...CORS,'content-type':'application/json'},body:JSON.stringify(o)});
+const session=u=>({access_token:'h.'+Buffer.from(JSON.stringify({sub:u.id,exp:9999999999,role:'authenticated'})).toString('base64url')+'.s',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,refresh_token:'r',user:u});
+const filt=(rows,sp)=>{ for(const [k,v] of sp){ if(['select','order','limit','offset','on_conflict','columns'].includes(k)) continue;
+  if(v.startsWith('eq.')) rows=rows.filter(r=>String(r[k])===v.slice(3));
+  else if(v.startsWith('in.(')) { const s=new Set(v.slice(4,-1).split(',')); rows=rows.filter(r=>s.has(String(r[k]))); } } return rows; };
+const bizOf=slug=>db.businesses.find(b=>b.slug===slug);
+const pub=b=>{ if(!b) return null; const p=db.programs.find(x=>x.business_id===b.id), d=db.card_designs.find(x=>x.business_id===b.id); if(!p||p.status!=='active') return null;
+  return {name:b.name,slug:b.slug,country:b.country,currency:b.currency,program:{type:p.type,required:p.required,reward_type:p.reward_type,reward_value:p.reward_value,reward_name:p.reward_name},design:{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo_url:d.logo_url}}; };
+const rpc={
+  add_customer:a=>{ const c={id:uuid(),business_id:a.p_business,code:'M-'+crypto.randomBytes(5).toString('hex').toUpperCase(),first_name:a.p_first,last_name:a.p_last,phone:a.p_phone,phone_cc:a.p_cc,email:a.p_email||'',birthday:a.p_birthday,gender:a.p_gender,balance:0,earned:0,rewards:0,redeemed:0,source:'manual',joined_at:new Date().toISOString(),last_visit:null}; db.customers.push(c); return c; },
+  earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
+  redeem:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); c.rewards--; c.redeemed++; return c; },
+  public_program:a=>pub(bizOf(a.p_slug)),
+  join_program:a=>{ const b=bizOf(a.p_slug); if(!pub(b)) throw new Error('program not found'); if(!a.p_password||a.p_password.length<6) throw new Error('weak password');
+    let c=db.customers.find(x=>x.business_id===b.id&&x.phone===a.p_phone); if(!c){ c=rpc.add_customer({p_business:b.id,p_first:a.p_first,p_last:a.p_last,p_phone:a.p_phone,p_cc:a.p_cc}); c.source='qr'; } return {code:c.code}; },
+  member_login:a=>{ const b=bizOf(a.p_slug); const c=b&&db.customers.find(x=>x.business_id===b.id&&x.phone===a.p_phone); return c?{code:c.code}:{error:'wrong_password'}; },
+  member_card:a=>{ const c=db.customers.find(x=>x.code===a.p_code); if(!c) return null; const b=db.businesses.find(x=>x.id===c.business_id); return {first:c.first_name,last:c.last_name,code:c.code,balance:c.balance,rewards:c.rewards,business:pub(b)}; },
+};
+(async()=>{
+  const b=await chromium.launch(); const ctx=await b.newContext({locale:'en-US',viewport:process.env.MOBILE?{width:390,height:844}:{width:1280,height:900}}); await ctx.addInitScript(()=>localStorage.setItem('mahalli:lang','en')); const p=await ctx.newPage();
+  const errs=[]; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
+  p.on('console',m=>{ if(m.type()==='error'&&!/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
+  await ctx.route(/supabase\.co/,async route=>{
+    const req=route.request(), u=new URL(req.url()), m=req.method();
+    if(m==='OPTIONS') return route.fulfill({status:204,headers:CORS});
+    const path=u.pathname; let body={}; try{ body=JSON.parse(req.postData()||'{}'); }catch(e){}
+    log.push(m+' '+path+u.search.slice(0,60));
+    if(path==='/auth/v1/signup'){ authUser={id:uuid(),aud:'authenticated',role:'authenticated',email:body.email,user_metadata:body.data||{},identities:[{id:'x'}],created_at:new Date().toISOString(),app_metadata:{}}; return route.fulfill(J(session(authUser))); }
+    if(path==='/auth/v1/token') return route.fulfill(J(session(authUser)));
+    if(path==='/auth/v1/user') return route.fulfill(J(authUser));
+    if(path==='/auth/v1/logout'){ authUser=null; return route.fulfill({status:204,headers:CORS}); }
+    if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
+    if(path.startsWith('/rest/v1/rpc/')){ const fn=path.split('/').pop(); try{ return route.fulfill(J(rpc[fn](body))); }catch(e){ return route.fulfill(J({message:e.message,code:'P0001'},400)); } }
+    if(path.startsWith('/rest/v1/')){ const t=path.split('/').pop(); const single=(req.headers()['accept']||'').includes('pgrst.object');
+      if(m==='GET'){ const rows=filt(db[t],u.searchParams); return route.fulfill(J(single?(rows[0]||{}):rows)); }
+      if(m==='POST'){ const arr=Array.isArray(body)?body:[body]; const pref=req.headers()['prefer']||'';
+        for(const r of arr){ if(pref.includes('merge-duplicates')){ const i=db[t].findIndex(x=>x.id===r.id); if(i>=0) Object.assign(db[t][i],r); else db[t].push({...r}); }
+          else { const row={id:uuid(),...r}; if(t==='businesses'){ db.programs.push({business_id:row.id,type:'stamps',required:8,reward_type:'free_item',reward_value:'',reward_name:'',points_per_unit:1,stamps_expire:'never',stamps_expire_days:180,reward_validity:'limited',reward_days:30,status:'draft'}); db.card_designs.push({business_id:row.id,shape:'stamps',bg:'#0F52BA',fg:'#EEF5FB',accent:'#A6C5D7',emoji:'☕',logo_url:null,published:false}); row.default_lang='ar'; row.langs=['ar','en']; row.onboarded=false; row.type=null; }
+            db[t].push(row); if(pref.includes('return=representation')) return route.fulfill(J(single?row:[row],201)); } }
+        return route.fulfill({status:201,headers:CORS}); }
+      if(m==='PATCH'){ const hit=filt(db[t],u.searchParams); for(const r of hit) Object.assign(r,body); const rep=(req.headers()['prefer']||'').includes('return=representation'); return rep?route.fulfill(J(hit)):route.fulfill({status:204,headers:CORS}); }
+      if(m==='DELETE'){ const del=new Set(filt(db[t],u.searchParams)); db[t]=db[t].filter(r=>!del.has(r)); return route.fulfill({status:204,headers:CORS}); } }
+    return route.fulfill(J({}));
+  });
+  const base='file://'+path.resolve(__dirname,'../index.html');
+  const shot=async n=>{ await p.waitForTimeout(500); await (process.env.MOBILE?p:p.locator('#device')).screenshot({path:`${SP}/c-${n}.png`}); };
+  const step=async(name,fn)=>{ try{ await fn(); console.log('ok   ',name); }catch(e){ console.log('FAIL ',name,'-',e.message.split('\n')[0]); await shot('fail-'+name.replace(/\W+/g,'_')); throw e; } };
+  try{
+  await step('signup',async()=>{ await p.goto(base+'#/auth'); await p.fill('#a_name','حسين'); await p.fill('#a_biz','Milano Coffee'); await p.fill('#a_email','h@test.co'); await p.fill('#a_pw','password1'); await p.check('input[type=checkbox]'); await p.click('button[type=submit]'); await p.waitForSelector('.type-grid'); });
+  await step('onboarding',async()=>{ await p.click('.type-tile >> nth=0'); await p.click('#next'); await p.click('#next'); await p.click('.palettes button >> nth=1'); await p.click('#done'); await p.waitForSelector('.kpis'); await shot('home'); });
+  await step('activate program',async()=>{ await p.goto(base+'#/app/program'); await p.click('#act'); await p.waitForSelector('.kpis'); });
+  await step('add branch w/ coords',async()=>{ await p.goto(base+'#/app/branches'); await p.click('#add'); await p.fill('[name=name]','Karrada'); await p.fill('[name=maps]','https://www.google.com/maps/@33.3,44.4,17z'); await p.click('#save'); await p.waitForTimeout(900); });
+  await step('add customer (rpc)',async()=>{ await p.goto(base+'#/app/customers'); await p.click('#addBtn'); await shot('addcust-open'); await p.fill('[name=first]','Sara'); await p.fill('[name=phone]','7801112222'); await p.fill('[name=last]','Ali'); await shot('addcust-filled'); await p.click('#save'); await p.waitForSelector('text=Send the card to the customer'); await shot('addcust-sent'); await p.keyboard.press('Escape'); });
+  await step('stamp (rpc earn)',async()=>{ await p.click('#list .li >> nth=0'); await p.click('#stamp'); await p.click('#go'); await p.waitForSelector('text=Added'); await shot('stamped'); await p.keyboard.press('Escape'); });
+  await step('campaign (wallet off)',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','hello'); await p.click('#sendC'); await p.waitForSelector('text=requires Google Wallet to be activated first'); });
+  await step('sync wait',async()=>{ await p.waitForTimeout(1200); });
+  const slug=db.businesses[0].slug;
+
+  await step('reload keeps session and progress',async()=>{ await p.goto(base+'#/app/home'); await p.reload(); await p.waitForSelector('.kpis',{timeout:8000}); const st=await p.evaluate(()=>({cloud:S.cloud,onb:S.onboarded,prog:S.program.status,type:S.business.type})); if(!st.cloud||!st.onb||st.prog!=='active') throw new Error('state lost after reload '+JSON.stringify(st)); });
+  await step('stale tab cannot overwrite newer data',async()=>{
+    const p2=await ctx.newPage(); await p2.goto(base+'#/app/home'); await p2.waitForSelector('.kpis');          // tab 2 loads now
+    await p.goto(base+'#/app/program'); await p.fill('#rname','Changed in tab 1'); await p.click('#draft'); await p.waitForTimeout(1200);   // tab 1 changes data afterwards
+    const before=db.programs[0].reward_name;
+    await p2.evaluate(()=>{ Object.defineProperty(document,'hidden',{value:true,configurable:true}); document.dispatchEvent(new Event('visibilitychange')); });  // stale tab leaves => flush
+    await p2.waitForTimeout(1200);
+    if(db.programs[0].reward_name!=='Changed in tab 1') throw new Error('stale tab overwrote reward_name: '+db.programs[0].reward_name+' (was '+before+')');
+    await p2.evaluate(()=>{ lastLoad=0; Object.defineProperty(document,'hidden',{value:false,configurable:true}); document.dispatchEvent(new Event('visibilitychange')); });   // comes back => refresh
+    await p2.waitForTimeout(1200);
+    const seen=await p2.evaluate(()=>S.program.rewardName); if(seen!=='Changed in tab 1') throw new Error('stale tab did not refresh: '+seen);
+    await p2.close(); });
+  await step('Arabic digits + leading zero = same customer',async()=>{ await p.goto(base+'#/app/customers'); await p.click('#addBtn'); await p.fill('[name=first]','Dup'); await p.fill('[name=phone]','٠٧٨٠١١١٢٢٢٢'); await p.click('#save'); await p.waitForSelector('text=already registered'); if(db.customers.filter(c=>c.phone==='7801112222').length!==1) throw new Error('duplicate created'); await p.keyboard.press('Escape'); });
+
+  await step('XSS: hostile logo_url / emoji / maps never execute',async()=>{
+    const slug0=db.businesses[0].slug;
+    db.card_designs[0].logo_url='https://x" onerror="window.__xss=1';
+    db.card_designs[0].emoji='<img src=x onerror=window.__xss=2>';
+    db.card_designs[0].bg='red;} body{display:none';
+    db.branches[0].maps_url='javascript:window.__xss=3';
+    const code=db.customers[0].code;
+    await p.evaluate(()=>{ delete window.__xss; });
+    await p.goto(base+'#/join/'+slug0+'/done?m='+code); await p.waitForSelector('#gw'); await p.waitForTimeout(500);
+    const hit=await p.evaluate(()=>({xss:window.__xss, bad:!!document.querySelector('[onerror]'), bodyHidden:getComputedStyle(document.body).display==='none'}));
+    if(hit.xss||hit.bad||hit.bodyHidden) throw new Error('XSS surface still open '+JSON.stringify(hit));
+    await p.goto(base+'#/app/branches'); await p.waitForTimeout(800);
+    const href=await p.evaluate(()=>[...document.querySelectorAll('a[href^=javascript]')].length); if(href) throw new Error('javascript: link rendered');
+    db.card_designs[0].logo_url=null; db.card_designs[0].emoji='☕'; db.card_designs[0].bg='#6B3F26'; });
+  await step('card fixation: code of another business is rejected',async()=>{
+    db.businesses.push({id:uuid(),owner_id:'x',name:'Other',slug:'other-shop',country:'IQ',currency:'IQD',timezone:'Asia/Baghdad'});
+    db.programs.push({business_id:db.businesses[1].id,type:'stamps',required:8,reward_type:'free_item',reward_value:'',reward_name:'x',status:'active'}); db.card_designs.push({business_id:db.businesses[1].id,shape:'stamps',bg:'#0F52BA',fg:'#EEF5FB',accent:'#A6C5D7',emoji:'☕',logo_url:null});
+    await p.evaluate(()=>localStorage.clear());
+    await p.goto(base+'#/join/other-shop/done?m='+db.customers[0].code); await p.waitForSelector('text=does not belong to this shop');
+    const stored=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mahalli:m:other')).length); if(stored) throw new Error('foreign code was stored'); });
+  await step('sign out',async()=>{ await p.goto(base+'#/app/more'); await p.click('#out'); await p.click('#yes'); await p.waitForSelector('.hero'); });
+  await step('anonymous join page',async()=>{ await p.evaluate(()=>localStorage.clear()); await p.goto(base+'#/join/'+slug+'?new=1'); await p.waitForSelector('#jf'); await shot('join'); await p.fill('[name=first]','Omar'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.check('#jf input[type=checkbox]'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); await shot('card'); });
+  await step('wallet button (not configured)',async()=>{ await p.click('#gw'); await p.waitForSelector('text=not live yet'); });
+  await step('login existing',async()=>{ await p.goto(base+'#/join/'+slug+'?new=1'); await p.click('[data-seg=jmode] >> text=I have a card'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); });
+  }catch(e){}
+  const bz=db.businesses[0]||{}, pr=db.programs[0]||{}, br=db.branches[0]||{};
+  console.log('--- fake-DB state ---');
+  console.log('business:',bz.name,'| slug:',bz.slug,'| onboarded:',bz.onboarded);
+  console.log('program status:',pr.status,'| reward_name:',pr.reward_name);
+  console.log('branch:',br.name,'lat/lng',br.lat,br.lng,'nearby',br.nearby);
+  console.log('customers:',db.customers.map(c=>c.first_name+' bal='+c.balance+' src='+c.source).join(', '));
+  console.log('campaigns recorded (should be 0, wallet off):',db.campaigns.length);
+  console.log('JS errors:',JSON.stringify(errs));
+  await b.close();
+})();

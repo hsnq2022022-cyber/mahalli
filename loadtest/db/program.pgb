@@ -1,0 +1,2 @@
+\set b random(1,500)
+select public.public_program('lt-' || :b);

@@ -8,7 +8,7 @@
 
 /* ---------- config ---------- */
 const CONFIG = {
-  appName: 'محلي',
+  appName: tl('CONFIG.1'),
   supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
   freeCustomers: 25,
 };
@@ -57,30 +57,30 @@ const ICONS = {
   search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
   team:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20.5c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M4.5 10.5a2.5 2.5 0 1 1 1.5-4.6M19.5 10.5a2.5 2.5 0 1 0-1.5-4.6"/>',
 };
-const icon = (n, cls='') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]||''}</svg>`;
+const icon = (n, cls='') => `<svg class="${cls}${(n==='back'||n==='chev')?' rtl-flip':''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]||''}</svg>`;
 
 /* ---------- reference data ---------- */
 const BUSINESS_TYPES = [
-  {id:'cafe',label:'مقهى',e:'☕'},{id:'restaurant',label:'مطعم',e:'🍽️'},{id:'bakery',label:'مخبز وحلويات',e:'🥐'},
-  {id:'beauty',label:'صالون تجميل',e:'🌸'},{id:'barber',label:'حلاق',e:'✂️'},{id:'spa',label:'سبا وعناية',e:'✨'},
-  {id:'gym',label:'نادي رياضي',e:'🏋️'},{id:'store',label:'متجر',e:'🛍️'},{id:'clinic',label:'عيادة',e:'🩺'},
-  {id:'carwash',label:'غسيل سيارات',e:'🚗'},{id:'services',label:'خدمات',e:'🔧'},{id:'other',label:'شيء آخر',e:'⭐'},
+  {id:'cafe',label:tl('BUSINESS_TYPES.1'),e:'☕'},{id:'restaurant',label:tl('BUSINESS_TYPES.2'),e:'🍽️'},{id:'bakery',label:tl('BUSINESS_TYPES.3'),e:'🥐'},
+  {id:'beauty',label:tl('BUSINESS_TYPES.4'),e:'🌸'},{id:'barber',label:tl('BUSINESS_TYPES.5'),e:'✂️'},{id:'spa',label:tl('BUSINESS_TYPES.6'),e:'✨'},
+  {id:'gym',label:tl('BUSINESS_TYPES.7'),e:'🏋️'},{id:'store',label:tl('BUSINESS_TYPES.8'),e:'🛍️'},{id:'clinic',label:tl('BUSINESS_TYPES.9'),e:'🩺'},
+  {id:'carwash',label:tl('BUSINESS_TYPES.10'),e:'🚗'},{id:'services',label:tl('BUSINESS_TYPES.11'),e:'🔧'},{id:'other',label:tl('BUSINESS_TYPES.12'),e:'⭐'},
 ];
 const EMOJIS = ['☕','🧋','🍔','🍕','🌯','🍰','🥐','🍩','🍦','🌸','✂️','💈','💅','✨','🏋️','🛍️','🩺','🚗','🔧','⭐','💎','🎁','❤️','🌿'];
 const COUNTRIES = [
-  ['IQ','العراق','+964','IQD','Asia/Baghdad'],['SA','السعودية','+966','SAR','Asia/Riyadh'],['AE','الإمارات','+971','AED','Asia/Dubai'],
-  ['KW','الكويت','+965','KWD','Asia/Kuwait'],['QA','قطر','+974','QAR','Asia/Qatar'],['BH','البحرين','+973','BHD','Asia/Bahrain'],
-  ['OM','عُمان','+968','OMR','Asia/Muscat'],['JO','الأردن','+962','JOD','Asia/Amman'],['LB','لبنان','+961','LBP','Asia/Beirut'],
-  ['SY','سوريا','+963','SYP','Asia/Damascus'],['PS','فلسطين','+970','ILS','Asia/Hebron'],['EG','مصر','+20','EGP','Africa/Cairo'],
-  ['LY','ليبيا','+218','LYD','Africa/Tripoli'],['TN','تونس','+216','TND','Africa/Tunis'],['DZ','الجزائر','+213','DZD','Africa/Algiers'],
-  ['MA','المغرب','+212','MAD','Africa/Casablanca'],['SD','السودان','+249','SDG','Africa/Khartoum'],['YE','اليمن','+967','YER','Asia/Aden'],
-  ['TR','تركيا','+90','TRY','Europe/Istanbul'],['GB','بريطانيا','+44','GBP','Europe/London'],['US','أمريكا','+1','USD','America/New_York'],
-  ['CA','كندا','+1','CAD','America/Toronto'],['DE','ألمانيا','+49','EUR','Europe/Berlin'],['FR','فرنسا','+33','EUR','Europe/Paris'],
-  ['NL','هولندا','+31','EUR','Europe/Amsterdam'],['BE','بلجيكا','+32','EUR','Europe/Brussels'],['SE','السويد','+46','SEK','Europe/Stockholm'],
-  ['NO','النرويج','+47','NOK','Europe/Oslo'],['DK','الدنمارك','+45','DKK','Europe/Copenhagen'],['AT','النمسا','+43','EUR','Europe/Vienna'],
-  ['CH','سويسرا','+41','CHF','Europe/Zurich'],['IT','إيطاليا','+39','EUR','Europe/Rome'],['ES','إسبانيا','+34','EUR','Europe/Madrid'],
-  ['AU','أستراليا','+61','AUD','Australia/Sydney'],['NZ','نيوزيلندا','+64','NZD','Pacific/Auckland'],['MY','ماليزيا','+60','MYR','Asia/Kuala_Lumpur'],
-].map(([code,name,dial,cur,tz])=>({code,name,dial,cur,tz,flag:String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt()))}));
+  ['IQ','+964','IQD','Asia/Baghdad'],['SA','+966','SAR','Asia/Riyadh'],['AE','+971','AED','Asia/Dubai'],
+  ['KW','+965','KWD','Asia/Kuwait'],['QA','+974','QAR','Asia/Qatar'],['BH','+973','BHD','Asia/Bahrain'],
+  ['OM','+968','OMR','Asia/Muscat'],['JO','+962','JOD','Asia/Amman'],['LB','+961','LBP','Asia/Beirut'],
+  ['SY','+963','SYP','Asia/Damascus'],['PS','+970','ILS','Asia/Hebron'],['EG','+20','EGP','Africa/Cairo'],
+  ['LY','+218','LYD','Africa/Tripoli'],['TN','+216','TND','Africa/Tunis'],['DZ','+213','DZD','Africa/Algiers'],
+  ['MA','+212','MAD','Africa/Casablanca'],['SD','+249','SDG','Africa/Khartoum'],['YE','+967','YER','Asia/Aden'],
+  ['TR','+90','TRY','Europe/Istanbul'],['GB','+44','GBP','Europe/London'],['US','+1','USD','America/New_York'],
+  ['CA','+1','CAD','America/Toronto'],['DE','+49','EUR','Europe/Berlin'],['FR','+33','EUR','Europe/Paris'],
+  ['NL','+31','EUR','Europe/Amsterdam'],['BE','+32','EUR','Europe/Brussels'],['SE','+46','SEK','Europe/Stockholm'],
+  ['NO','+47','NOK','Europe/Oslo'],['DK','+45','DKK','Europe/Copenhagen'],['AT','+43','EUR','Europe/Vienna'],
+  ['CH','+41','CHF','Europe/Zurich'],['IT','+39','EUR','Europe/Rome'],['ES','+34','EUR','Europe/Madrid'],
+  ['AU','+61','AUD','Australia/Sydney'],['NZ','+64','NZD','Pacific/Auckland'],['MY','+60','MYR','Asia/Kuala_Lumpur'],
+].map(([code,dial,cur,tz])=>({code,dial,cur,tz,get name(){ return regionName(code); },flag:String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt()))}));
 const country = c => COUNTRIES.find(x=>x.code===c) || COUNTRIES[0];
 const CURRENCIES = [...new Set(COUNTRIES.map(c=>c.cur))];
 const TIMEZONES = [...new Set(COUNTRIES.map(c=>c.tz))];
@@ -91,20 +91,21 @@ const PALETTES = [
   {bg:'#1E1B4B',fg:'#EEF2FF',accent:'#A5B4FC'},{bg:'#B4532A',fg:'#FFF7ED',accent:'#FFD8A8'},
 ];
 const SHAPES = [
-  {id:'stamps',label:'أختام فقط'},{id:'balance',label:'الرصيد والأختام'},
-  {id:'progress',label:'شريط تقدم'},{id:'number',label:'رقم كبير'},
+  {id:'stamps',label:tl('SHAPES.1')},{id:'balance',label:tl('SHAPES.2')},
+  {id:'progress',label:tl('SHAPES.3')},{id:'number',label:tl('SHAPES.4')},
 ];
 const SEGMENT_TEMPLATES = [
-  {id:'regulars',title:'الزبائن الدائمون',desc:'3 زيارات أو أكثر خلال 30 يوماً.',test:c=>visitsWithin(c,30)>=3},
-  {id:'recent',title:'نشطون مؤخراً',desc:'زار خلال آخر 30 يوماً.',test:c=>daysSince(c.lastVisit)<=30},
-  {id:'near',title:'قريبون من مكافأة',desc:'يفصله ختمان أو أقل عن المكافأة.',test:c=>{const l=S.program.required-c.balance;return l>0&&l<=2}},
-  {id:'unclaimed',title:'مكافأة لم تُستلم',desc:'لديه مكافأة جاهزة لم يستلمها.',test:c=>c.rewards>0},
-  {id:'top',title:'أفضل العملاء',desc:'كسب 20 أو أكثر إجمالاً.',test:c=>c.earned>=20},
-  {id:'new',title:'منضمّون جدد',desc:'انضم خلال آخر 30 يوماً.',test:c=>daysSince(c.joined)<=30},
-  {id:'drifting',title:'بدأوا يبتعدون',desc:'لم يزر منذ 30 يوماً وانضم قبل أكثر من 90 يوماً.',test:c=>daysSince(c.lastVisit)>30&&daysSince(c.joined)>90},
-  {id:'lost',title:'انقطعوا',desc:'لم يزر منذ 90 يوماً.',test:c=>daysSince(c.lastVisit)>90},
-  {id:'birthday',title:'عيد ميلادهم هذا الشهر',desc:'تاريخ ميلاده في الشهر الحالي.',test:c=>c.birthday&&new Date(c.birthday).getMonth()===new Date().getMonth()},
+  {id:'regulars',title:tl('SEGMENT_TEMPLATES.1'),desc:tl('SEGMENT_TEMPLATES.2'),test:c=>visitsWithin(c,30)>=3},
+  {id:'recent',title:tl('SEGMENT_TEMPLATES.3'),desc:tl('SEGMENT_TEMPLATES.4'),test:c=>daysSince(c.lastVisit)<=30},
+  {id:'near',title:tl('SEGMENT_TEMPLATES.5'),desc:tl('SEGMENT_TEMPLATES.6'),test:c=>{const l=S.program.required-c.balance;return l>0&&l<=2}},
+  {id:'unclaimed',title:tl('SEGMENT_TEMPLATES.7'),desc:tl('SEGMENT_TEMPLATES.8'),test:c=>c.rewards>0},
+  {id:'top',title:tl('SEGMENT_TEMPLATES.9'),desc:tl('SEGMENT_TEMPLATES.10'),test:c=>c.earned>=20},
+  {id:'new',title:tl('SEGMENT_TEMPLATES.11'),desc:tl('SEGMENT_TEMPLATES.12'),test:c=>daysSince(c.joined)<=30},
+  {id:'drifting',title:tl('SEGMENT_TEMPLATES.13'),desc:tl('SEGMENT_TEMPLATES.14'),test:c=>daysSince(c.lastVisit)>30&&daysSince(c.joined)>90},
+  {id:'lost',title:tl('SEGMENT_TEMPLATES.15'),desc:tl('SEGMENT_TEMPLATES.16'),test:c=>daysSince(c.lastVisit)>90},
+  {id:'birthday',title:tl('SEGMENT_TEMPLATES.17'),desc:tl('SEGMENT_TEMPLATES.18'),test:c=>c.birthday&&new Date(c.birthday).getMonth()===new Date().getMonth()},
 ];
+const segTitle = sg => { const tp=SEGMENT_TEMPLATES.find(x=>x.id===sg.base); return tp?String(tp.title):sg.title; };
 
 /* ---------- state ---------- */
 const STORE_KEY = 'mahalli:v1';
@@ -113,15 +114,15 @@ const freshState = () => ({
   cloud:false,
   onboarded:false,
   business:{name:'',type:null,country:'IQ',currency:'IQD',timezone:'Asia/Baghdad',defaultLang:'ar',langs:['ar','en'],slug:''},
-  program:{type:'stamps',required:8,rewardType:'free_item',rewardValue:'',rewardName:'مشروب مجاني',pointsPerUnit:1,
+  program:{type:'stamps',required:8,rewardType:'free_item',rewardValue:'',rewardName:t('freshState.1'),pointsPerUnit:1,
            stampsExpire:'never',stampsExpireDays:180,rewardValidity:'limited',rewardDays:30,status:'draft'},
   design:{shape:'stamps',bg:'#0F52BA',fg:'#EEF5FB',accent:'#A6C5D7',emoji:'☕',logo:null,published:false},
   branches:[],customers:[],team:[],campaigns:[],segments:[],events:[],
 });
 let S = load();
 function load(){ try{ const raw=localStorage.getItem(STORE_KEY); if(raw) return deepMerge(freshState(),JSON.parse(raw)); }catch(e){} return freshState(); }
-function save(){ if(S.cloud){ queueSync(); return; } try{ localStorage.setItem(STORE_KEY,JSON.stringify(S)); }catch(e){ toast('تعذّر الحفظ: المساحة ممتلئة'); } }
-function deepMerge(a,b){ for(const k in b){ if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object') a[k]=deepMerge(a[k],b[k]); else a[k]=b[k]; } return a; }
+function save(){ if(S.cloud){ queueSync(); return; } try{ localStorage.setItem(STORE_KEY,JSON.stringify(S)); }catch(e){ toast(t('save.1')); } }
+function deepMerge(a,b){ for(const k in b){ if(k==='__proto__'||k==='constructor'||k==='prototype') continue; if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object') a[k]=deepMerge(a[k],b[k]); else a[k]=b[k]; } return a; }
 
 /* ---------- helpers ---------- */
 const $ = (s,r=document)=>r.querySelector(s);
@@ -129,23 +130,23 @@ const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);}));
 const DAY = 864e5;
-const daysSince = t => t? Math.floor((Date.now()-t)/DAY) : Infinity;
+const daysSince = tt => tt? Math.floor((Date.now()-tt)/DAY) : Infinity;
 const visitsWithin = (c,d) => S.events.filter(e=>e.cid===c.id&&e.kind==='earn'&&daysSince(e.at)<=d).length;
 const initials = c => ((c.first||'')[0]||'')+((c.last||'')[0]||'');
 const fullName = c => [c.first,c.last].filter(Boolean).join(' ');
 const shortName = c => c.first+(c.last?' '+c.last[0]+'.':'');
 const memberCode = () => 'M-'+Math.random().toString(36).slice(2,6).toUpperCase()+Math.random().toString(36).slice(2,6).toUpperCase();
-const fmt = n => new Intl.NumberFormat('ar').format(n);
-const relTime = t => { const d=daysSince(t); if(d===0) return 'اليوم'; if(d===1) return 'أمس'; if(d<30) return `قبل ${fmt(d)} يوم`; if(d<365) return `قبل ${fmt(Math.floor(d/30))} شهر`; return 'منذ زمن'; };
-const typeOf = id => BUSINESS_TYPES.find(t=>t.id===id);
-const bizInitial = () => (S.business.name||'م').trim()[0];
+const fmt = n => numberFormatter().format(n);
+const relTime = tt => { const d=daysSince(tt); if(d===0) return t('relTime.1'); if(d===1) return t('relTime.2'); if(d<30) return `${t('relTime.3',{p0:fmt(d)})}`; if(d<365) return `${t('relTime.4',{p0:fmt(Math.floor(d/30))})}`; return t('relTime.5'); };
+const typeOf = id => BUSINESS_TYPES.find(tt=>tt.id===id);
+const bizInitial = () => (S.business.name||t('bizInitial.1')).trim()[0];
 const joinURL = () => `${location.origin}${location.pathname}#/join/${S.business.slug||'demo'}`;
 const counterOf = (v,max)=>`<span class="counter">${(v||'').length}/${max}</span>`;
-const unitLabel = () => S.program.type==='points'?'نقطة':'ختم';
+const unitLabel = () => S.program.type==='points'?t('unitLabel.1'):t('unitLabel.2');
 const rewardTextFor = (p,cur) => {
-  if(p.rewardType==='percent') return p.rewardName||`خصم ${p.rewardValue||0}%`;
-  if(p.rewardType==='fixed') return p.rewardName||`خصم ${p.rewardValue||0} ${cur}`;
-  return p.rewardName||'صنف مجاني';
+  if(p.rewardType==='percent') return p.rewardName||`${t('rewardTextFor.1')} ${p.rewardValue||0}%`;
+  if(p.rewardType==='fixed') return p.rewardName||`${t('rewardTextFor.1')} ${p.rewardValue||0} ${cur}`;
+  return p.rewardName||t('rewardTextFor.2');
 };
 const rewardText = () => rewardTextFor(S.program,S.business.currency);
 
@@ -156,11 +157,11 @@ function qrSVG(text){
 
 /* ---------- UI primitives ---------- */
 let toastTimer;
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2200); }
+function toast(msg){ const tt=$('#toast'); tt.textContent=msg; tt.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>tt.classList.remove('show'),2200); }
 
 function openSheet(title, body, footer='', onMount){
   const layer=$('#sheetLayer'), sh=$('#sheet');
-  sh.innerHTML = `<div class="grab"></div><div class="sheet-h"><h2>${title}</h2><button class="icon-btn" data-close-sheet aria-label="إغلاق">${icon('x')}</button></div>
+  sh.innerHTML = `<div class="grab"></div><div class="sheet-h"><h2>${title}</h2><button class="icon-btn" data-close-sheet aria-label="${t('openSheet.1')}">${icon('x')}</button></div>
     <div class="sheet-b">${body}</div>${footer?`<div class="sheet-f">${footer}</div>`:''}`;
   layer.hidden=false; sh.scrollTop=0;
   onMount && onMount(sh);
@@ -169,12 +170,13 @@ function closeSheet(){ $('#sheetLayer').hidden=true; $('#sheet').innerHTML=''; s
 document.addEventListener('click',e=>{ if(e.target.closest('[data-close-sheet]')) closeSheet(); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!$('#sheetLayer').hidden) closeSheet(); });
 
-function topbar(title,{back,sub,actions=''}={}){
+const langToggleHTML = () => { const o=LANG==='ar'?'en':'ar'; return `<button type="button" class="langtog" data-lang="${o}" lang="${o}" aria-label="${t('lang.label')}: ${t('lang.'+o)}">${t('lang.short.'+o)}</button>`; };
+function topbar(title,{back,sub,actions='',lang=false}={}){
   return `<header class="topbar">
-    ${back?`<a class="icon-btn" href="${back}" aria-label="رجوع">${icon('back')}</a>`:''}
-    <h1>${title}${sub?`<span class="sub">${sub}</span>`:''}</h1>${actions}</header>`;
+    ${back?`<a class="icon-btn" href="${back}" aria-label="${t('topbar.1')}">${icon('back')}</a>`:''}
+    <h1>${title}${sub?`<span class="sub">${sub}</span>`:''}</h1>${actions}${lang?langToggleHTML():''}</header>`;
 }
-const brandHTML = (small=true)=>`<div class="brand"><div class="mark">م</div><div><b>محلي</b>${small?'<small>MAHALLI</small>':''}</div></div>`;
+const brandHTML = (small=true)=>`<div class="brand"><div class="mark">${t('brandHTML.1')}</div><div><b>${t('brandHTML.2')}</b>${small&&LANG==='ar'?'<small>MAHALLI</small>':''}</div></div>`;
 
 function bindCounters(root){
   $$('[data-max]',root).forEach(inp=>{
@@ -206,26 +208,36 @@ const SB = (()=>{ const c=window.MAHALLI_CONFIG; if(!c||!window.supabase) return
 const isCloud = () => !!(SB && S.cloud);
 
 const ERR_MAP = [
-  [/invalid login credentials/i,'البريد أو كلمة المرور غير صحيحة'],
-  [/email not confirmed/i,'أكّد بريدك الإلكتروني أولاً من الرسالة التي أرسلناها لك'],
-  [/already registered|already been registered/i,'هذا البريد مسجّل مسبقاً، سجّل دخولك'],
-  [/password should be|weak password|at least \d+ char/i,'كلمة المرور ضعيفة: 8 أحرف على الأقل'],
-  [/rate limit|too many/i,'محاولات كثيرة، انتظر قليلاً ثم حاول'],
-  [/program is not active/i,'فعّل البرنامج أولاً من صفحة البرنامج'],
-  [/no reward available/i,'لا توجد مكافأة جاهزة لهذا العميل'],
-  [/program not found/i,'هذا البرنامج غير متاح'],
-  [/not allowed/i,'ليست لديك صلاحية لهذا الإجراء'],
-  [/name required/i,'الاسم مطلوب'],
-  [/weak password/i,'كلمة المرور قصيرة: 6 أحرف على الأقل'],
-  [/wrong_password/i,'رقم الجوال أو كلمة المرور غير صحيحة'],
-  [/locked/i,'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة'],
-  [/phone_check|phone ~/i,'رقم الجوال غير صحيح'],
-  [/duplicate key|23505/i,'هذه القيمة مستخدمة مسبقاً'],
-  [/failed to fetch|networkerror|load failed|network request/i,'تعذّر الاتصال بالخادم، تحقق من الإنترنت'],
+  [/invalid login credentials/i,tl('ERR_MAP.1')],
+  [/email not confirmed/i,tl('ERR_MAP.2')],
+  [/already registered|already been registered/i,tl('ERR_MAP.3')],
+  [/password should be|weak password|at least \d+ char/i,tl('ERR_MAP.4')],
+  [/rate limit|too many/i,tl('ERR_MAP.5')],
+  [/program is not active/i,tl('ERR_MAP.6')],
+  [/no reward available/i,tl('ERR_MAP.7')],
+  [/program not found/i,tl('ERR_MAP.8')],
+  [/not allowed/i,tl('ERR_MAP.9')],
+  [/name required/i,tl('ERR_MAP.10')],
+  [/not saved/i,tl('ERR_MAP.11')],
+  [/weak password/i,tl('ERR_MAP.12')],
+  [/added_by_merchant/i,tl('ERR_MAP.13')],
+  [/too many joins/i,tl('ERR_MAP.14')],
+  [/wrong_password/i,tl('ERR_MAP.15')],
+  [/locked/i,tl('ERR_MAP.16')],
+  [/phone_check|phone ~/i,tl('ERR_MAP.17')],
+  [/duplicate key|23505/i,tl('ERR_MAP.18')],
+  [/failed to fetch|networkerror|load failed|network request/i,tl('ERR_MAP.19')],
 ];
-const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:'حدث خطأ غير متوقع، حاول مرة أخرى'; };
+const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:t('errMsg.1'); };
 
-const ms = t => t ? +new Date(t) : null;
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
+const normPhone = v => String(v||'').replace(/[٠-٩۰-۹]/g,d=>String(AR_DIGITS.indexOf(d)%10)).replace(/\D/g,'').replace(/^0+/,'');
+const validPhone = p => p.length>=6 && p.length<=15;
+const safeHttps = u => { try{ const x=new URL(String(u||'')); return x.protocol==='https:'?x.href:''; }catch(e){ return ''; } };
+const LOGO_PREFIX = ((window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supabaseUrl)||'') + '/storage/v1/object/public/logos/';
+const safeLogo = u => { const h=safeHttps(u); return h && h.startsWith(LOGO_PREFIX) ? h : ''; };   // only our own storage bucket
+const safeColor = (c,f) => /^#[0-9a-f]{6}$/i.test(String(c||''))?c:f;
+const ms = tt => tt ? +new Date(tt) : null;
 const mapCustomer = r => ({id:r.id,code:r.code,first:r.first_name,last:r.last_name,phone:r.phone,cc:r.phone_cc,email:r.email,birthday:r.birthday||'',gender:r.gender||'',
   balance:r.balance,earned:r.earned,rewards:r.rewards,redeemed:r.redeemed,joined:ms(r.joined_at),lastVisit:ms(r.last_visit),source:r.source});
 const mapEvent = r => ({id:r.id,cid:r.customer_id,kind:r.kind,amount:r.amount,at:ms(r.created_at)});
@@ -240,7 +252,7 @@ const COLS = {
     to:b=>({id:b.id,name:b.name,msg:b.msg||'',address:b.address||'',maps_url:b.maps||'',phone:b.phone||'',phone_cc:b.cc||'IQ',active:!!b.active,nearby:!!b.nearby,lat:b.lat??null,lng:b.lng??null}),
     from:r=>({id:r.id,name:r.name,msg:r.msg,address:r.address,maps:r.maps_url,phone:r.phone,cc:r.phone_cc,active:r.active,nearby:r.nearby,lat:r.lat,lng:r.lng})},
   team:{table:'team_members',
-    to:t=>({id:t.id,name:t.name,phone:t.phone||'',phone_cc:t.cc||'IQ',role:t.role,branch_id:t.branch||null,active:!!t.active}),
+    to:tt=>({id:tt.id,name:tt.name,phone:tt.phone||'',phone_cc:tt.cc||'IQ',role:tt.role,branch_id:tt.branch||null,active:!!tt.active}),
     from:r=>({id:r.id,name:r.name,phone:r.phone,cc:r.phone_cc,role:r.role,branch:r.branch_id||'',active:r.active})},
   segments:{table:'segments',to:x=>({id:x.id,base:x.base,title:x.title}),from:r=>({id:r.id,base:r.base,title:r.title})},
   campaigns:{table:'campaigns',
@@ -248,23 +260,31 @@ const COLS = {
     from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,delivered:r.delivered,failed:r.failed,at:ms(r.created_at),scheduled:ms(r.scheduled_at)})},
 };
 
-let synced = {}, syncTimer = null, syncing = false, syncAgain = false;
+let synced = {}, syncTimer = null, syncing = false, syncAgain = false, lastLoad = 0, lastAuthUser = null;
+const SINGLES = {
+  biz:   {table:'businesses',   key:'id',          row:()=>bizRow(),    stamp:false},
+  prog:  {table:'programs',     key:'business_id', row:()=>progRow(),   stamp:true},
+  design:{table:'card_designs', key:'business_id', row:()=>designRow(), stamp:true},
+};
+const pick = (o,keys) => Object.fromEntries(keys.map(k=>[k,o[k]]));
 function queueSync(){ if(!isCloud()) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,500); }
+// Only the fields that changed locally are written, so a stale tab can never overwrite fields it did not touch.
 async function syncNow(){
   clearTimeout(syncTimer);
-  if(!isCloud()) return;
+  if(!isCloud()||!S.business.id) return;
   if(syncing){ syncAgain=true; return; }
   syncing=true;
   try{
-    const bid=S.business.id, stamp=()=>new Date().toISOString();
-    const singles=[
-      ['biz',bizRow,r=>SB.from('businesses').update(r).eq('id',bid)],
-      ['prog',progRow,r=>SB.from('programs').update({...r,updated_at:stamp()}).eq('business_id',bid)],
-      ['design',designRow,r=>SB.from('card_designs').update({...r,updated_at:stamp()}).eq('business_id',bid)],
-    ];
-    for(const [k,rowFn,push] of singles){
-      const row=rowFn(), j=JSON.stringify(row);
-      if(j!==synced[k]){ const {error}=await push(row); if(error) throw error; synced[k]=j; }
+    const bid=S.business.id;
+    for(const [k,cfg] of Object.entries(SINGLES)){
+      const row=cfg.row(), prev=synced[k]||{}, patch={};
+      for(const f of Object.keys(row)) if(JSON.stringify(row[f])!==JSON.stringify(prev[f])) patch[f]=row[f];
+      if(!Object.keys(patch).length) continue;
+      if(cfg.stamp) patch.updated_at=new Date().toISOString();
+      const {data,error}=await SB.from(cfg.table).update(patch).eq(cfg.key,bid).select(cfg.key);
+      if(error) throw error;
+      if(!data||!data.length) throw new Error('not saved');   // RLS can silently filter an update to zero rows
+      synced[k]=row;
     }
     for(const [name,m] of Object.entries(COLS)){
       const rows=new Map(S[name].map(x=>[x.id,m.to(x)]));
@@ -276,14 +296,21 @@ async function syncNow(){
       if(del.length){ const {error}=await SB.from(m.table).delete().in('id',del); if(error) throw error; }
       synced[name]=cur;
     }
-  }catch(e){ console.error(e); toast('تعذّر حفظ التغييرات: '+errMsg(e)); }
+  }catch(e){ console.error(e); toast(t('syncNow.1')+errMsg(e)); }
   finally{ syncing=false; if(syncAgain){ syncAgain=false; queueSync(); } }
 }
-document.addEventListener('visibilitychange',()=>{ if(document.hidden) syncNow(); });
+// leaving the tab: flush; coming back after a while: flush then re-read the server so a stale tab never shows or pushes old data
+document.addEventListener('visibilitychange',async()=>{
+  if(!isCloud()) return;
+  if(document.hidden){ syncNow(); return; }
+  if(lastAuthUser && Date.now()-lastLoad>20000 && $('#sheetLayer').hidden){
+    try{ await syncNow(); await loadCloud(lastAuthUser); render(); }catch(e){ console.error(e); }
+  }
+});
 
 const slugify = n => (n||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,28);
 async function createBusiness(user){
-  const m=user.user_metadata||{}, c=country(m.country||'IQ'), name=String(m.biz||'نشاطي').slice(0,60), base=slugify(name);
+  const m=user.user_metadata||{}, c=country(m.country||'IQ'), name=String(m.biz||t('createBusiness.1')).slice(0,60), base=slugify(name);
   for(let i=0;i<6;i++){
     const slug=(i===0&&base.length>=3)?base:(base||'m')+'-'+Math.random().toString(36).slice(2,7);
     const {data,error}=await SB.from('businesses').insert({owner_id:user.id,name,slug,country:c.code,currency:c.cur,timezone:c.tz}).select().single();
@@ -301,7 +328,7 @@ async function loadCloud(user){
   if(error) throw error;
   if(!biz) biz=await createBusiness(user);
   const bid=biz.id;
-  const q=(t)=>SB.from(t).select('*').eq('business_id',bid);
+  const q=(tt)=>SB.from(tt).select('*').eq('business_id',bid);
   const [prog,des,br,tm,cu,ev,ca,sg]=await Promise.all([
     q('programs').maybeSingle(), q('card_designs').maybeSingle(), q('branches').order('created_at'), q('team_members').order('created_at'),
     q('customers').order('joined_at',{ascending:false}).limit(2000), q('events').order('created_at',{ascending:false}).limit(5000),
@@ -315,21 +342,31 @@ async function loadCloud(user){
   Object.assign(S.design,{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo:d.logo_url||null,published:d.published});
   for(const [name,res] of [['branches',br],['team',tm],['segments',sg],['campaigns',ca]]) S[name]=res.data.map(COLS[name].from);
   S.customers=cu.data.map(mapCustomer); S.events=ev.data.map(mapEvent).reverse();
-  synced={};
+  // anyone who already has real data must never be sent back through onboarding
+  if(!S.onboarded && (S.business.type || S.program.status==='active' || S.branches.length || S.customers.length)) S.onboarded=true;
+  synced={
+    biz:pick(biz,['name','type','country','currency','timezone','default_lang','langs','onboarded']),
+    prog:pick(p,['type','required','reward_type','reward_value','reward_name','points_per_unit','stamps_expire','stamps_expire_days','reward_validity','reward_days','status']),
+    design:pick(d,['shape','bg','fg','accent','emoji','logo_url','published']),
+  };
   for(const [name,m] of Object.entries(COLS)) synced[name]=new Map(S[name].map(x=>[x.id,JSON.stringify(m.to(x))]));
-  queueSync();
+  lastLoad=Date.now(); lastAuthUser=user;
+  queueSync();   // pushes only what differs from the server (defaults filled in, inferred onboarding)
 }
 
 /* ---------- Google Wallet bridge (Edge Function "wallet") ---------- */
 let walletOff = false;
-const siteBase = () => (location.origin+location.pathname).replace(/[^/]*$/,'').replace(/\/+$/,'');
 async function callWallet(action,payload={}){
   if(!SB) return {error:'offline'};
   try{
-    const {data,error}=await SB.functions.invoke('wallet',{body:{action,site:siteBase(),...payload}});
+    const {data,error}=await SB.functions.invoke('wallet',{body:{action,...payload}});
     if(error){ try{ return await error.context.json(); }catch(e){ return {error:'failed'}; } }
     return data||{};
   }catch(e){ return {error:'failed'}; }
+}
+function walletClassSync(){   // owner action: push design / program changes to the Wallet class
+  if(!isCloud()||walletOff) return;
+  syncNow().then(()=>callWallet('sync-class',{business_id:S.business.id})).then(r=>{ if(r&&r.error==='wallet_not_configured') walletOff=true; });
 }
 function walletPush(c){   // fire-and-forget: refresh the member's pass after a balance change
   if(!isCloud()||walletOff) return;
@@ -338,7 +375,7 @@ function walletPush(c){   // fire-and-forget: refresh the member's pass after a 
 
 /* ---------- public (anonymous) reads for the customer page ---------- */
 const pubFromRpc = j => j && j.program && ({b:{name:j.name,slug:j.slug,country:j.country,currency:j.currency},
-  d:{shape:j.design.shape,bg:j.design.bg,fg:j.design.fg,accent:j.design.accent,emoji:j.design.emoji,logo:j.design.logo_url},
+  d:{shape:j.design.shape,bg:safeColor(j.design.bg,'#0F52BA'),fg:safeColor(j.design.fg,'#EEF5FB'),accent:safeColor(j.design.accent,'#A6C5D7'),emoji:j.design.emoji,logo:safeLogo(j.design.logo_url)},
   p:{type:j.program.type,required:j.program.required,rewardType:j.program.reward_type,rewardValue:j.program.reward_value,rewardName:j.program.reward_name}});
 async function fetchPublic(slug){
   if(!S.cloud && S.user && S.business.slug===slug) return {b:S.business,d:S.design,p:S.program};   // local demo account
@@ -356,13 +393,15 @@ async function fetchCard(code){
 }
 
 /* ---------- loyalty pass renderer ---------- */
-function passHTML({d=S.design,p=S.program,b=S.business,name='عبدالله ع.',count,code='M-01A0051C',mini=false,qr=!mini,shape,popIndex=-1}={}){
+function passHTML({d=S.design,p=S.program,b=S.business,name=t('passHTML.1'),count,code='M-01A0051C',mini=false,qr=!mini,shape,popIndex=-1}={}){
   const req=Math.max(1,+p.required||1);
   if(count==null) count=Math.max(0,req-3);
   const left=Math.max(0,req-count);
   const isPoints=p.type==='points';
   shape = shape||d.shape;
-  const logo = d.logo?`<img src="${d.logo}" alt="">`:esc((b.name||'م').trim()[0]);
+  d={...d,bg:safeColor(d.bg,'#0F52BA'),fg:safeColor(d.fg,'#EEF5FB'),accent:safeColor(d.accent,'#A6C5D7'),emoji:esc(d.emoji||'⭐')};
+  const logoUrl = d.logo && (/^data:image\/(png|jpeg|webp);base64,/.test(d.logo) ? d.logo : safeLogo(d.logo));
+  const logo = logoUrl?`<img src="${esc(logoUrl)}" alt="">`:esc((b.name||t('passHTML.2')).trim()[0]);
   const stampsGrid = (n,cols)=>{
     let s=''; for(let i=0;i<n;i++){ const f=i<count, last=i===n-1&&!f;
       s+=`<div class="stamp ${f?'f':''} ${last?'g':''} ${i===popIndex?'pop':''}">${last?'🎁':(f?d.emoji:'<span style="opacity:.35">'+d.emoji+'</span>')}</div>`; }
@@ -370,9 +409,9 @@ function passHTML({d=S.design,p=S.program,b=S.business,name='عبدالله ع.'
   };
   let body;
   if(isPoints||shape==='number'){
-    body=`<div class="pass-big"><b>${fmt(count)}</b><span>${isPoints?'نقطة':'من '+fmt(req)+' '+unitLabel()}</span></div>${isPoints?`<div class="pass-bar"><i style="width:${Math.min(100,count/req*100)}%"></i></div>`:''}`;
+    body=`<div class="pass-big"><b>${fmt(count)}</b><span>${isPoints?t('passHTML.3'):t('passHTML.4')+fmt(req)+' '+unitLabel()}</span></div>${isPoints?`<div class="pass-bar"><i style="width:${Math.min(100,count/req*100)}%"></i></div>`:''}`;
   }else if(shape==='progress'){
-    body=`<div class="pass-big"><b>${fmt(count)}</b><span>من ${fmt(req)}</span></div><div class="pass-bar"><i style="width:${Math.min(100,count/req*100)}%"></i></div>`;
+    body=`<div class="pass-big"><b>${fmt(count)}</b><span>${t('passHTML.4')} ${fmt(req)}</span></div><div class="pass-bar"><i style="width:${Math.min(100,count/req*100)}%"></i></div>`;
   }else if(shape==='balance'){
     const n=Math.min(req,4);
     const shown=Math.min(count,n);
@@ -382,10 +421,10 @@ function passHTML({d=S.design,p=S.program,b=S.business,name='عبدالله ع.'
   }
   return `<div class="pass ${mini?'mini':''}" style="--bg:${d.bg};--fg:${d.fg};--ac:${d.accent}">
     <div class="pass-top"><div class="pass-logo">${logo}</div>
-      <div class="pass-name">${esc(b.name||'اسم نشاطك')}<small>${isPoints?'بطاقة النقاط':'بطاقة الأختام'}</small></div>
-      <div class="pass-count"><small>${isPoints?'النقاط':'الأختام'}</small><b>${fmt(count)}/${fmt(req)}</b></div></div>
+      <div class="pass-name">${esc(b.name||t('passHTML.5'))}<small>${isPoints?t('passHTML.6'):t('passHTML.7')}</small></div>
+      <div class="pass-count"><small>${isPoints?t('passHTML.8'):t('passHTML.9')}</small><b>${fmt(count)}/${fmt(req)}</b></div></div>
     <div class="pass-body">${body}</div>
-    ${mini?'':`<div class="pass-meta"><div><small>المكافأة القادمة</small><b>${left?`${fmt(left)} متبقية`:'جاهزة 🎉'}</b></div><div style="text-align:left"><small>العميل</small><b>${esc(name)}</b></div></div>`}
+    ${mini?'':`<div class="pass-meta"><div><small>${t('passHTML.12')}</small><b>${left?`${fmt(left)} ${t('passHTML.10')}`:t('passHTML.11')}</b></div><div style="text-align:end"><small>${t('passHTML.13')}</small><b>${esc(name)}</b></div></div>`}
     ${qr?`<div class="pass-qr">${qrSVG(code)}<span>${esc(code)}</span></div>`:''}
   </div>`;
 }
@@ -428,28 +467,28 @@ async function redeem(c){
 }
 function setupSteps(){
   return [
-    {k:'program',t:'أعدّ برنامجك',d:'نوع البرنامج والمكافأة والسياسات.',done:S.onboarded,href:'#/app/program'},
-    {k:'design',t:'صمّم بطاقتك',d:'الألوان والشعار وشكل الختم.',done:S.design.published,href:'#/app/designer'},
-    {k:'branch',t:'أضف فرعاً',d:'المكان الذي يكسب فيه العملاء.',done:S.branches.length>0,href:'#/app/branches'},
-    {k:'launch',t:'انطلق',d:'فعّل البرنامج ليستخدمه عملاؤك.',done:S.program.status==='active',href:'#/app/program'},
-    {k:'customer',t:'أضف أول عميل',d:'شارك رابط الانضمام أو أضفه يدوياً.',done:S.customers.length>0,href:'#/app/customers'},
+    {k:'program',t:t('setupSteps.1'),d:t('setupSteps.2'),done:S.onboarded,href:'#/app/program'},
+    {k:'design',t:t('setupSteps.3'),d:t('setupSteps.4'),done:S.design.published,href:'#/app/designer'},
+    {k:'branch',t:t('setupSteps.5'),d:t('setupSteps.6'),done:S.branches.length>0,href:'#/app/branches'},
+    {k:'launch',t:t('setupSteps.7'),d:t('setupSteps.8'),done:S.program.status==='active',href:'#/app/program'},
+    {k:'customer',t:t('setupSteps.9'),d:t('setupSteps.10'),done:S.customers.length>0,href:'#/app/customers'},
   ];
 }
 
 function loadDemo(){
-  S=freshState();
-  S.user={name:'حسين',email:'demo@mahalli.app'};
+  const D=DEMO[LANG]; S=freshState(); S.demo=true;
+  S.user={name:D.user,email:'demo@mahalli.app'};
   S.onboarded=true;
-  Object.assign(S.business,{name:'قهوة النخلة',type:'cafe',slug:'nakhla'});
-  Object.assign(S.program,{required:8,rewardType:'free_item',rewardName:'مشروب مجاني',status:'active'});
+  Object.assign(S.business,{name:D.biz,type:'cafe',slug:'milano'});
+  Object.assign(S.program,{required:8,rewardType:'free_item',rewardName:D.reward,status:'active'});
   Object.assign(S.design,{shape:'stamps',bg:'#6B3F26',fg:'#FFF6EC',accent:'#F2C894',emoji:'☕',published:true});
-  S.branches=[{id:uid('b'),name:'فرع الكرادة',msg:'قريب منّا؟ مرّ واطلب قهوتك ☕',address:'الكرادة داخل، بغداد',maps:'',phone:'',cc:'IQ',active:true,nearby:true}];
-  S.team=[{id:uid('t'),name:'علي كريم',phone:'7701234567',cc:'IQ',role:'cashier',branch:S.branches[0].id,active:true}];
-  const names=[['زينب','علي'],['محمد','حسن'],['سارة','أحمد'],['عبدالله','عمر'],['نور','الهدى'],['مصطفى','جاسم'],['مريم','خالد'],['يوسف','كاظم'],['رقية','سلمان'],['حيدر','عباس'],['فاطمة','ناصر'],['علي','رضا'],['هدى','مهدي'],['كرار','حميد']];
+  S.branches=[{id:uid('b'),name:D.branch.name,msg:D.branch.msg,address:D.branch.address,maps:'',phone:'',cc:'IQ',active:true,nearby:true}];
+  S.team=[{id:uid('t'),name:D.team,phone:'7701234567',cc:'IQ',role:'cashier',branch:S.branches[0].id,active:true}];
+  const names=D.customers;
   const now=Date.now();
   names.forEach(([f,l],i)=>{
     const joined=now-(5+i*11)*DAY;
-    const c={id:uid('c'),code:memberCode(),first:f,last:l,phone:'770'+(1000000+i*7919),cc:'IQ',email:'',birthday:'',gender:i%2?'m':'f',
+    const c={id:uid('c'),demoIdx:i,code:memberCode(),first:f,last:l,phone:'770'+(1000000+i*7919),cc:'IQ',email:'',birthday:'',gender:i%2?'m':'f',
       balance:0,earned:0,rewards:0,redeemed:0,joined,lastVisit:null,source:i%3?'qr':'manual'};
     S.customers.push(c); S.events.push({id:uid('e'),cid:c.id,kind:'join',at:joined});
     const visits= i===13?1 : 2+((i*5)%9);
@@ -463,7 +502,18 @@ function loadDemo(){
     if(c.rewards&&i%2){ c.rewards--; c.redeemed++; S.events.push({id:uid('e'),cid:c.id,kind:'redeem',at:c.lastVisit}); }
   });
   for(let k=0;k<9;k++){ const c=S.customers[k%6]; const at=now-((k%7))*DAY-3600e3*(k+1); c.balance=Math.min(c.balance+1,S.program.required-1); c.earned++; c.lastVisit=Math.max(c.lastVisit||0,at); S.events.push({id:uid('e'),cid:c.id,kind:'earn',amount:1,at}); }
-  S.campaigns=[{id:uid('m'),name:'مشروبات الشتاء',text:'رجعت مشروبات الشتاء ☕❄️ مرّنا اليوم وختمك علينا.',audience:'all',count:14,at:now-6*DAY,scheduled:null}];
+  S.campaigns=[{id:uid('m'),name:D.campaign.name,text:D.campaign.text,audience:'all',count:14,at:now-6*DAY,scheduled:null}];
+  save();
+}
+// demo content follows the language the visitor switches to (only entities created by loadDemo are touched)
+function relocalizeDemo(){
+  if(!S.demo||S.cloud) return;
+  const D=DEMO[LANG];
+  S.user.name=D.user; S.business.name=D.biz; S.program.rewardName=D.reward;
+  if(S.branches[0]) Object.assign(S.branches[0],{name:D.branch.name,msg:D.branch.msg,address:D.branch.address});
+  if(S.team[0]) S.team[0].name=D.team;
+  S.customers.forEach(c=>{ if(c.demoIdx!=null&&D.customers[c.demoIdx]){ c.first=D.customers[c.demoIdx][0]; c.last=D.customers[c.demoIdx][1]; } });
+  if(S.campaigns[0]&&S.campaigns[0].name!==undefined&&S.campaigns[0].count===14&&!S.campaigns[0].scheduled) Object.assign(S.campaigns[0],{name:D.campaign.name,text:D.campaign.text});
   save();
 }
 
@@ -477,99 +527,100 @@ function route(path,fn){ routes[path]=fn; }
 route('',()=>{
   const demoMode = {v:'stamps'};
   const html = `<div class="view">
-    <header class="topbar">${brandHTML()}<span style="flex:1"></span>
-      <a class="btn btn-ghost btn-sm" href="${S.user?'#/app/home':'#/auth'}">${S.user?'لوحتي':'دخول'}</a></header>
+    <header class="topbar">${brandHTML()}<span style="flex:1"></span>${langSwitchHTML()}
+      <a class="btn btn-ghost btn-sm" href="${S.user?'#/app/home':'#/auth'}">${S.user?t('r_landing.1'):t('r_landing.2')}</a></header>
     <section class="hero">
-      <span class="pill solid" style="align-self:flex-start">${icon('wallet')} أختام أو نقاط · داخل Google Wallet</span>
-      <h2 class="h-xl">عميلك يرجع لك.<br>مرّة، ومرّتين، وكل مرّة.</h2>
-      <p>بطاقة ولاء حقيقية في محفظة جوال عميلك — بدون أي تطبيق. يمسح الرمز عند الكاشير، يسجّل اسمه، وتصير البطاقة عنده وتتحدّث مع كل زيارة.</p>
+      <span class="pill solid" style="align-self:flex-start">${icon('wallet')} ${t('r_landing.8')} Google Wallet</span>
+      <h2 class="h-xl">${t('r_landing.9')}<br>${t('r_landing.10')}</h2>
+      <p>${t('r_landing.11')}</p>
       <div class="cta">
-        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">ابدأ برنامجك مجاناً</a>
-        <button class="btn btn-line btn-block" id="tryDemo">${icon('eye')} شوفه وهو يشتغل</button>
+        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">${S.user?t('r_landing.3'):t('r_landing.4')}</a>
+        <button class="btn btn-line btn-block" id="tryDemo">${icon('eye')} ${t('r_landing.12')}</button>
       </div>
     </section>
     <div class="body" style="padding-top:22px">
       <div class="demo stack">
-        ${seg('demoMode',[['stamps','أختام'],['points','نقاط']],'stamps')}
+        ${seg('demoMode',[['stamps',t('r_landing.5')],['points',t('r_landing.6')]],'stamps')}
         <div class="lock">
-          <div class="time" id="lockTime">9:41</div><div class="date">الأحد · بطاقة محلي</div>
-          <div class="notif" id="demoNotif"><div class="ap" style="background:#6B3F26">ن</div><div class="nt"><b>قهوة النخلة <em>الآن</em></b>مكافأتك جاهزة! 🎉 استلمها في زيارتك الجاية.</div></div>
+          <div class="time" id="lockTime">9:41</div><div class="date">${t('r_landing.13')}</div>
+          <div class="notif" id="demoNotif"><div class="ap" style="background:#6B3F26">${t('r_landing.14')}</div><div class="nt"><b>${t('r_landing.15')} <em>${t('r_landing.16')}</em></b>${t('r_landing.17')}</div></div>
           <div style="margin-top:14px" id="demoPass"></div>
         </div>
       </div>
 
-      <div class="section-t"><h3>كيف يشتغل</h3></div>
+      <div class="section-t"><h3>${t('r_landing.18')}</h3></div>
       <div class="how">
-        <div class="it"><div><b>صمّم بطاقتك بدقيقتين</b><span>ألوانك وشعارك وأيقونة الختم، ومعاينة مباشرة.</span></div></div>
-        <div class="it"><div><b>العميل يمسح رمز المحل</b><span>صفحة تسجيل سريعة، والبطاقة تنضاف لـ Google Wallet.</span></div></div>
-        <div class="it"><div><b>الكاشير يختم من جواله</b><span>يمسح بطاقة العميل، يضيف ختم، والبطاقة تتحدّث فوراً.</span></div></div>
+        <div class="it"><div><b>${t('r_landing.19')}</b><span>${t('r_landing.20')}</span></div></div>
+        <div class="it"><div><b>${t('r_landing.21')}</b><span>${t('r_landing.22')} Google Wallet.</span></div></div>
+        <div class="it"><div><b>${t('r_landing.23')}</b><span>${t('r_landing.24')}</span></div></div>
       </div>
 
-      <div class="section-t"><h3>كل اللي تحتاجه</h3></div>
+      <div class="section-t"><h3>${t('r_landing.25')}</h3></div>
       <div class="feat">
-        <div>${icon('palette')}<b>مصمم بطاقات</b><span>4 أشكال، ألوان، إيموجي أو صورتك.</span></div>
-        <div>${icon('pin')}<b>إشعار القرب</b><span>البطاقة تظهر لما العميل يقرب من فرعك.</span></div>
-        <div>${icon('megaphone')}<b>حملات</b><span>رسالة على شاشة القفل لفئة تختارها.</span></div>
-        <div>${icon('target')}<b>فئات ذكية</b><span>الغائبون، القريبون من مكافأة، الدائمون.</span></div>
-        <div>${icon('team')}<b>فريقك</b><span>صلاحيات للكاشير لكل فرع.</span></div>
-        <div>${icon('globe')}<b>لكل الدول</b><span>عربي وإنجليزي، وعملات ومناطق زمنية متعددة.</span></div>
+        <div>${icon('palette')}<b>${t('r_landing.26')}</b><span>4 ${t('r_landing.27')}</span></div>
+        <div>${icon('pin')}<b>${t('r_landing.28')}</b><span>${t('r_landing.29')}</span></div>
+        <div>${icon('megaphone')}<b>${t('r_landing.30')}</b><span>${t('r_landing.31')}</span></div>
+        <div>${icon('target')}<b>${t('r_landing.32')}</b><span>${t('r_landing.33')}</span></div>
+        <div>${icon('team')}<b>${t('r_landing.34')}</b><span>${t('r_landing.35')}</span></div>
+        <div>${icon('globe')}<b>${t('r_landing.36')}</b><span>${t('r_landing.37')}</span></div>
       </div>
 
       <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center">
-        <span class="eyebrow">جاهز؟</span>
-        <h3 class="h-lg">أول ${fmt(CONFIG.freeCustomers)} عميل علينا.</h3>
-        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">ابدأ الآن</a>
+        <span class="eyebrow">${t('r_landing.38')}</span>
+        <h3 class="h-lg">${t('r_landing.39',{p0:fmt(CONFIG.freeCustomers)})}</h3>
+        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">${S.user?t('r_landing.3'):t('r_landing.7')}</a>
       </div>
     </div>
-    <footer class="footer"><a href="privacy.html">سياسة الخصوصية</a><a href="terms.html">الشروط والأحكام</a><a href="mailto:${CONFIG.supportEmail}">تواصل معنا</a><span>© ${new Date().getFullYear()} محلي</span></footer>
+    <footer class="footer"><a href="privacy.html">${t('r_landing.40')}</a><a href="terms.html">${t('r_landing.41')}</a><a href="mailto:${CONFIG.supportEmail}">${t('r_landing.42')}</a><span>© ${new Date().getFullYear()} ${t('r_landing.43')}</span></footer>
   </div>`;
   return {html, mount(root){
     const demoDesign={shape:'stamps',bg:'#6B3F26',fg:'#FFF6EC',accent:'#F2C894',emoji:'☕',logo:null};
-    const demoBiz={name:'قهوة النخلة'};
+    const demoBiz={name:t('r_landing.15')};
     const draw=()=>{
       const pts=demoMode.v==='points';
       $('#demoPass',root).innerHTML=passHTML({d:demoDesign,b:demoBiz,p:{type:demoMode.v,required:pts?500:8},count:pts?380:6,qr:false});
-      $('#demoNotif',root).querySelector('.nt').innerHTML = `<b>قهوة النخلة <em>الآن</em></b>${pts?'كسبت 40 نقطة ✨ باقي لك 120 على مشروبك المجاني.':'ختم جديد ☕ باقي لك ختمتين على مشروبك المجاني.'}`;
+      $('#demoNotif',root).querySelector('.nt').innerHTML = `<b>${t('r_landing.15')} <em>${t('r_landing.16')}</em></b>${pts?t('r_landing.44'):t('r_landing.45')}`;
       const n=$('#demoNotif',root); n.style.animation='none'; n.offsetHeight; n.style.animation='';
     };
     bindSeg(root,'demoMode',v=>{demoMode.v=v;draw();});
     draw();
-    const t=new Date(); $('#lockTime',root).textContent=`${t.getHours()%12||12}:${String(t.getMinutes()).padStart(2,'0')}`;
-    $('#tryDemo',root).onclick=()=>{ loadDemo(); toast('تم تحميل حساب تجريبي'); go('#/app/home'); };
+    const tt=new Date(); $('#lockTime',root).textContent=`${tt.getHours()%12||12}:${String(tt.getMinutes()).padStart(2,'0')}`;
+    $('#tryDemo',root).onclick=()=>{ loadDemo(); toast(t('r_landing.46')); go('#/app/home'); };
   }};
 });
 
 /* ---------- Auth (sign-up / sign-in) ---------- */
 route('auth',()=>{
-  let mode='up';
+  if(S.cloud&&S.user) return redirect('#/app/home');
+  let mode=uiState.authMode;
   const form=()=>`<form id="authForm" class="stack" autocomplete="on">
-      ${mode==='up'?`<div class="field"><label for="a_name">اسمك</label><input class="input" id="a_name" name="name" required maxlength="40" autocomplete="name" placeholder="مثال: حسين"></div>
-      <div class="field"><label for="a_biz">اسم النشاط</label><input class="input" id="a_biz" name="biz" required maxlength="40" placeholder="مثال: قهوة النخلة"></div>`:''}
-      <div class="field"><label for="a_email">البريد الإلكتروني</label><input class="input ltr" style="text-align:left" id="a_email" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></div>
-      <div class="field"><label for="a_pw">كلمة المرور</label><input class="input ltr" style="text-align:left" id="a_pw" name="password" type="password" required minlength="8" autocomplete="${mode==='up'?'new-password':'current-password'}" placeholder="8 أحرف على الأقل"></div>
-      ${mode==='up'?`<div class="field"><label>الدولة</label>${countrySelect('country','IQ')}<span class="hint">نضبط العملة والتوقيت تلقائياً، وتقدر تغيّرها لاحقاً.</span></div>
-      <label class="check-row"><input type="checkbox" required> <span>أوافق على <a class="link" href="#/terms">الشروط</a> و<a class="link" href="#/privacy">سياسة الخصوصية</a>.</span></label>`:''}
-      <button class="btn btn-primary btn-block" type="submit">${mode==='up'?'إنشاء الحساب':'دخول'}</button>
+      ${mode==='up'?`<div class="field"><label for="a_name">${t('r_auth.1')}</label><input class="input" id="a_name" name="name" required maxlength="40" autocomplete="name" placeholder="${t('r_auth.2')}"></div>
+      <div class="field"><label for="a_biz">${t('r_auth.3')}</label><input class="input" id="a_biz" name="biz" required maxlength="40" placeholder="${t('r_auth.4')}"></div>`:''}
+      <div class="field"><label for="a_email">${t('r_auth.13')}</label><input class="input ltr" style="text-align:left" id="a_email" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></div>
+      <div class="field"><label for="a_pw">${t('r_auth.14')}</label><input class="input ltr" style="text-align:left" id="a_pw" name="password" type="password" required minlength="8" autocomplete="${mode==='up'?'new-password':'current-password'}" ><span class="hint">8 ${t('r_auth.15')}</span></div>
+      ${mode==='up'?`<div class="field"><label>${t('r_auth.5')}</label>${countrySelect('country','IQ')}<span class="hint">${t('r_auth.6')}</span></div>
+      <label class="check-row"><input type="checkbox" required> <span>${t('r_auth.7')} <a class="link" href="#/terms">${t('r_auth.8')}</a> ${t('r_auth.9')}<a class="link" href="#/privacy">${t('r_auth.10')}</a>.</span></label>`:''}
+      <button class="btn btn-primary btn-block" type="submit">${mode==='up'?t('r_auth.11'):t('r_auth.12')}</button>
     </form>`;
   return {html:`<div class="view">
-    ${topbar('',{back:'#/'})}
+    ${topbar('',{back:'#/',lang:true})}
     <div class="body">
       ${brandHTML()}
       <div><h2 class="h-lg" id="authT"></h2><p class="muted small" id="authS"></p></div>
-      ${seg('authMode',[['up','حساب جديد'],['in','لدي حساب']],'up')}
+      ${seg('authMode',[['up',t('r_auth.16')],['in',t('r_auth.17')]],'up')}
       <div id="formHost"></div>
       <div id="authMsg"></div>
     </div></div>`,
   mount(root){
     const draw=()=>{
-      $('#authT',root).textContent=mode==='up'?'أنشئ حسابك':'أهلاً بعودتك';
-      $('#authS',root).textContent=mode==='up'?'دقيقة وحدة، وبعدها تجهّز بطاقتك.':'سجّل دخولك لمتابعة برنامجك.';
+      $('#authT',root).textContent=mode==='up'?t('r_auth.18'):t('r_auth.19');
+      $('#authS',root).textContent=mode==='up'?t('r_auth.20'):t('r_auth.21');
       $('#formHost',root).innerHTML=form(); $('#authMsg',root).innerHTML=''; wire();
     };
     const wire=()=>{ $('#authForm',root).onsubmit=submit; };
     const submit=async e=>{
       e.preventDefault();
-      if(!SB){ toast('الخدمة غير متاحة حالياً'); return; }
+      if(!SB){ toast(t('r_auth.22')); return; }
       const f=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
       const email=f.get('email').trim(), password=f.get('password');
       try{
@@ -580,9 +631,9 @@ route('auth',()=>{
           if(error) throw error;
           if(data.user&&data.user.identities&&data.user.identities.length===0) throw new Error('already registered');
           if(data.session){ await loadCloud(data.user); return go('#/onboard/1'); }
-          $('#formHost',root).innerHTML=''; $('#authMsg',root).innerHTML=`<div class="card stack center"><div class="success-ic">${icon('check')}</div><h3 class="h-md">تحقّق من بريدك</h3>
-            <p class="small muted">أرسلنا رابط تأكيد إلى <b class="ltr">${esc(email)}</b>. افتحه ثم ارجع هنا وسجّل دخولك.</p>
-            <button class="btn btn-ghost btn-block" id="toSignIn">لدي حساب، أدخل</button></div>`;
+          $('#formHost',root).innerHTML=''; $('#authMsg',root).innerHTML=`<div class="card stack center"><div class="success-ic">${icon('check')}</div><h3 class="h-md">${t('r_auth.23')}</h3>
+            <p class="small muted">${t('r_auth.24')} <b class="ltr">${esc(email)}</b>. ${t('r_auth.25')}</p>
+            <button class="btn btn-ghost btn-block" id="toSignIn">${t('r_auth.26')}</button></div>`;
           $('#toSignIn',root).onclick=()=>{ mode='in'; $$('[data-seg=authMode] button',root).forEach(b=>b.classList.toggle('on',b.dataset.v==='in')); draw(); };
         }else{
           const {data,error}=await SB.auth.signInWithPassword({email,password});
@@ -591,45 +642,45 @@ route('auth',()=>{
         }
       }catch(err){ btn.disabled=false; toast(errMsg(err)); }
     };
-    bindSeg(root,'authMode',v=>{ mode=v; draw(); });
+    bindSeg(root,'authMode',v=>{ mode=uiState.authMode=v; draw(); });
     draw();
   }};
 });
 
 /* ---------- Onboarding ---------- */
-const obHeader=(n,back)=>`<header class="topbar"><a class="icon-btn" href="${back}" aria-label="رجوع">${icon('back')}</a>
-  <div class="ob-progress">${[1,2,3].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div><span class="tiny muted">${n}/3</span></header>`;
+const obHeader=(n,back)=>`<header class="topbar"><a class="icon-btn" href="${back}" aria-label="${t('obHeader.1')}">${icon('back')}</a>
+  <div class="ob-progress">${[1,2,3].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</div><span class="tiny muted">${n}/3</span>${langToggleHTML()}</header>`;
 
 route('onboard/1',()=>{
   if(!S.user) return redirect('#/auth');
   return {html:`<div class="view">${obHeader(1,'#/auth')}
     <div class="body with-bar">
-      <div><h2 class="h-lg">ما نوع نشاطك؟</h2><p class="muted small">نقترح عليك أشكال بطاقات وأيقونات تناسبه. كل شيء قابل للتغيير لاحقاً.</p></div>
-      <div class="type-grid">${BUSINESS_TYPES.map(t=>`<button class="type-tile ${S.business.type===t.id?'on':''}" data-t="${t.id}"><span class="e">${t.e}</span>${t.label}</button>`).join('')}</div>
+      <div><h2 class="h-lg">${t('r_onboard_1.1')}</h2><p class="muted small">${t('r_onboard_1.2')}</p></div>
+      <div class="type-grid">${BUSINESS_TYPES.map(tt=>`<button class="type-tile ${S.business.type===tt.id?'on':''}" data-t="${tt.id}"><span class="e">${tt.e}</span>${tt.label}</button>`).join('')}</div>
     </div>
-    <div class="actionbar"><button class="btn btn-primary" id="next" ${S.business.type?'':'disabled'}>متابعة</button></div></div>`,
+    <div class="actionbar"><button class="btn btn-primary" id="next" ${S.business.type?'':'disabled'}>${t('r_onboard_1.3')}</button></div></div>`,
   mount(root){
     $('.type-grid',root).onclick=e=>{ const b=e.target.closest('.type-tile'); if(!b) return;
       $$('.type-tile',root).forEach(x=>x.classList.toggle('on',x===b)); S.business.type=b.dataset.t;
-      const t=typeOf(b.dataset.t); if(t && t.id!=='other') S.design.emoji=t.e; save(); $('#next',root).disabled=false; };
+      const tt=typeOf(b.dataset.t); if(tt && tt.id!=='other') S.design.emoji=tt.e; save(); $('#next',root).disabled=false; };
     $('#next',root).onclick=()=>go('#/onboard/2');
   }};
 });
 
 route('onboard/2',()=>{
   if(!S.user) return redirect('#/auth');
-  const opt=(id,t,d,ex)=>`<button class="choice ${S.program.type===id?'on':''}" data-t="${id}"><span class="check">${icon('check')}</span>
-    <span class="t">${t}</span><span class="d">${d}</span><span class="pill" style="align-self:flex-start;margin-top:4px">${ex}</span></button>`;
+  const opt=(id,tt,d,ex)=>`<button class="choice ${S.program.type===id?'on':''}" data-t="${id}"><span class="check">${icon('check')}</span>
+    <span class="t">${tt}</span><span class="d">${d}</span><span class="pill" style="align-self:flex-start;margin-top:4px">${ex}</span></button>`;
   return {html:`<div class="view">${obHeader(2,'#/onboard/1')}
     <div class="body with-bar">
-      <div><h2 class="h-lg">كيف يكسب عملاؤك؟</h2><p class="muted small">هذا يحدد شكل البطاقة. التفاصيل تضبطها لاحقاً من صفحة البرنامج.</p></div>
+      <div><h2 class="h-lg">${t('r_onboard_2.7')}</h2><p class="muted small">${t('r_onboard_2.8')}</p></div>
       <div class="stack">
-        ${opt('stamps','أختام','كل زيارة = ختم. تكتمل البطاقة فيحصل على المكافأة. مثالية للزيارات المتكررة.','مثال: 8 أختام = قهوة مجانية')}
-        ${opt('points','نقاط','كل مبلغ يصرفه = نقاط تُستبدل بمكافأة. مثالية للمشتريات المتنوعة.','مثال: 1 نقطة لكل 1,000 د.ع')}
+        ${opt('stamps',t('r_onboard_2.1'),t('r_onboard_2.2'),t('r_onboard_2.3'))}
+        ${opt('points',t('r_onboard_2.4'),t('r_onboard_2.5'),t('r_onboard_2.6'))}
       </div>
       <div id="obPrev"></div>
     </div>
-    <div class="actionbar"><a class="btn btn-ghost" href="#/onboard/1">رجوع</a><button class="btn btn-primary" id="next">متابعة</button></div></div>`,
+    <div class="actionbar"><a class="btn btn-ghost" href="#/onboard/1">${t('r_onboard_2.9')}</a><button class="btn btn-primary" id="next">${t('r_onboard_2.10')}</button></div></div>`,
   mount(root){
     const draw=()=>$('#obPrev',root).innerHTML=passHTML({qr:false,count:S.program.type==='points'?60:5,p:{...S.program,required:S.program.type==='points'?100:8}});
     $('.stack',root).onclick=e=>{ const b=e.target.closest('.choice'); if(!b) return; $$('.choice',root).forEach(x=>x.classList.toggle('on',x===b));
@@ -643,17 +694,17 @@ route('onboard/3',()=>{
   if(!S.user) return redirect('#/auth');
   return {html:`<div class="view">${obHeader(3,'#/onboard/2')}
     <div class="body with-bar">
-      <div><h2 class="h-lg">اختر شكل بطاقتك</h2><p class="muted small">هذه البطاقة اللي يحتفظ بها عملاؤك في Google Wallet. اختر بداية، وتعدّلها بعدين.</p></div>
+      <div><h2 class="h-lg">${t('r_onboard_3.2')}</h2><p class="muted small">${t('r_onboard_3.3')}</p></div>
       <div id="prev"></div>
-      <div class="field"><span class="label">لوحة الألوان</span><div class="palettes">${PALETTES.map((p,i)=>`<button data-i="${i}" class="${p.bg===S.design.bg?'on':''}" aria-label="لوحة ${i+1}"><i style="background:${p.bg}"></i><i style="background:${p.accent}"></i><i style="background:${p.fg}"></i></button>`).join('')}</div></div>
+      <div class="field"><span class="label">${t('r_onboard_3.4')}</span><div class="palettes">${PALETTES.map((p,i)=>`<button data-i="${i}" class="${p.bg===S.design.bg?'on':''}" aria-label="${t('r_onboard_3.1')} ${i+1}"><i style="background:${p.bg}"></i><i style="background:${p.accent}"></i><i style="background:${p.fg}"></i></button>`).join('')}</div></div>
     </div>
-    <div class="actionbar"><button class="btn btn-ghost" id="later">أختار لاحقاً</button><button class="btn btn-primary" id="done">متابعة</button></div></div>`,
+    <div class="actionbar"><button class="btn btn-ghost" id="later">${t('r_onboard_3.5')}</button><button class="btn btn-primary" id="done">${t('r_onboard_3.6')}</button></div></div>`,
   mount(root){
     const draw=()=>$('#prev',root).innerHTML=passHTML({name:shortName({first:S.user.name,last:''})});
     $('.palettes',root).onclick=e=>{ const b=e.target.closest('button'); if(!b) return; $$('.palettes button',root).forEach(x=>x.classList.toggle('on',x===b));
       Object.assign(S.design,PALETTES[+b.dataset.i]); save(); draw(); };
     draw();
-    const finish=()=>{ S.onboarded=true; save(); toast('أهلاً بك في محلي 👋'); go('#/app/home'); };
+    const finish=()=>{ S.onboarded=true; save(); toast(t('r_onboard_3.7')); go('#/app/home'); };
     $('#done',root).onclick=finish; $('#later',root).onclick=finish;
   }};
 });
@@ -664,42 +715,42 @@ route('app/home',()=>{
   const week=[...Array(7)].map((_,i)=>{ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-(6-i)); return d; });
   const counts=week.map(d=>S.events.filter(e=>e.kind==='earn'&&e.at>=+d&&e.at<+d+DAY).length);
   const max=Math.max(1,...counts);
-  const dayNames=['أحد','إثنين','ثلاثاء','أربعاء','خميس','جمعة','سبت'];
+  const dayNames=[t('r_app_home.1'),t('r_app_home.2'),t('r_app_home.3'),t('r_app_home.4'),t('r_app_home.5'),t('r_app_home.6'),t('r_app_home.7')];
   const earn7=counts.reduce((a,b)=>a+b,0);
   const returning=S.customers.filter(c=>c.earned>1).length;
   const near=S.customers.filter(SEGMENT_TEMPLATES[2].test);
   const drifting=S.customers.filter(c=>daysSince(c.lastVisit)>21);
   const remaining=Math.max(0,CONFIG.freeCustomers-S.customers.length);
   return {html:`<div class="view">
-    <header class="topbar"><div class="avatar">${esc((S.user?.name||'م')[0])}</div>
-      <h1>أهلاً، ${esc(S.user?.name||'')}<span class="sub">${esc(S.business.name)} · ${S.program.status==='active'?'البرنامج فعّال':'مسودة'}</span></h1>
-      <a class="icon-btn" href="#/join/${esc(S.business.slug)}" aria-label="صفحة العميل">${icon('eye')}</a></header>
+    <header class="topbar"><div class="avatar">${esc((S.user?.name||t('r_app_home.8'))[0])}</div>
+      <h1>${t('r_app_home.17')} ${esc(S.user?.name||'')}<span class="sub">${esc(S.business.name)} · ${S.program.status==='active'?t('r_app_home.9'):t('r_app_home.10')}</span></h1>
+      <a class="icon-btn" href="#/join/${esc(S.business.slug)}" aria-label="${t('r_app_home.18')}">${icon('eye')}</a>${langToggleHTML()}</header>
     <div class="body with-tabs">
       ${done<steps.length?`<div class="card">
-        <div class="card-h"><div><h3 class="h-md">أكمل الإعداد</h3><span class="small muted">${fmt(done)} من ${fmt(steps.length)} مكتملة</span></div><span class="pill">${Math.round(done/steps.length*100)}%</span></div>
+        <div class="card-h"><div><h3 class="h-md">${t('r_app_home.12')}</h3><span class="small muted">${fmt(done)} ${t('r_app_home.13',{p0:fmt(steps.length)})}</span></div><span class="pill">${Math.round(done/steps.length*100)}%</span></div>
         <div class="progress"><i style="width:${done/steps.length*100}%"></i></div>
-        <div class="steps" style="margin-top:6px">${steps.map((s,i)=>`<a class="step ${s.done?'done':''}" href="${s.href}"><span class="n">${s.done?icon('check'):i+1}</span><span class="tx"><b>${s.t}</b>${s.done?'':`<span>${s.d}</span>`}</span>${s.done?'':`<span class="btn btn-ghost btn-sm">فتح</span>`}</a>`).join('')}</div>
+        <div class="steps" style="margin-top:6px">${steps.map((s,i)=>`<a class="step ${s.done?'done':''}" href="${s.href}"><span class="n">${s.done?icon('check'):i+1}</span><span class="tx"><b>${s.t}</b>${s.done?'':`<span>${s.d}</span>`}</span>${s.done?'':`<span class="btn btn-ghost btn-sm">${t('r_app_home.11')}</span>`}</a>`).join('')}</div>
       </div>`:''}
 
-      <div class="promo"><div style="flex:1"><b>باقي لك ${fmt(remaining)} عميل مجاناً</b><span>بعدها اشترك وخلّ عملاءك بلا حد.</span></div><a class="btn btn-sm" href="#/app/subscription">التفاصيل</a></div>
+      <div class="promo"><div style="flex:1"><b>${t('r_app_home.19',{p0:fmt(remaining)})}</b><span>${t('r_app_home.20')}</span></div><a class="btn btn-sm" href="#/app/subscription">${t('r_app_home.21')}</a></div>
 
       <div class="kpis">
-        <div class="kpi"><span class="l">${icon('users')} العملاء</span><div class="v">${fmt(S.customers.length)}</div></div>
-        <div class="kpi"><span class="l">${icon('sparkle')} ${S.program.type==='points'?'نقاط':'أختام'} الأسبوع</span><div class="v">${fmt(earn7)}</div></div>
-        <div class="kpi"><span class="l">${icon('gift')} مكافآت مستلمة</span><div class="v">${fmt(S.customers.reduce((a,c)=>a+c.redeemed,0))}</div></div>
-        <div class="kpi"><span class="l">${icon('chart')} عملاء عائدون</span><div class="v">${S.customers.length?Math.round(returning/S.customers.length*100):0}%</div></div>
+        <div class="kpi"><span class="l">${icon('users')} ${t('r_app_home.22')}</span><div class="v">${fmt(S.customers.length)}</div></div>
+        <div class="kpi"><span class="l">${icon('sparkle')} ${S.program.type==='points'?t('r_app_home.14'):t('r_app_home.15')} ${t('r_app_home.23')}</span><div class="v">${fmt(earn7)}</div></div>
+        <div class="kpi"><span class="l">${icon('gift')} ${t('r_app_home.24')}</span><div class="v">${fmt(S.customers.reduce((a,c)=>a+c.redeemed,0))}</div></div>
+        <div class="kpi"><span class="l">${icon('chart')} ${t('r_app_home.25')}</span><div class="v">${S.customers.length?Math.round(returning/S.customers.length*100):0}%</div></div>
       </div>
 
       <div class="card">
-        <div class="card-h"><h3 class="h-md">الزيارات · آخر 7 أيام</h3><span class="pill">${fmt(earn7)}</span></div>
-        <div class="bars">${counts.map((c,i)=>`<div class="bar ${i===6?'today':''}"><i style="height:${c/max*100}%"></i><span>${i===6?'اليوم':dayNames[week[i].getDay()]}</span></div>`).join('')}</div>
+        <div class="card-h"><h3 class="h-md">${t('r_app_home.26')}</h3><span class="pill">${fmt(earn7)}</span></div>
+        <div class="bars">${counts.map((c,i)=>`<div class="bar ${i===6?'today':''}"><i style="height:${c/max*100}%"></i><span>${i===6?t('r_app_home.16'):dayNames[week[i].getDay()]}</span></div>`).join('')}</div>
       </div>
 
-      <div class="section-t"><h3>يحتاجون انتباهك</h3><a class="small muted" href="#/app/segments">الفئات</a></div>
+      <div class="section-t"><h3>${t('r_app_home.27')}</h3><a class="small muted" href="#/app/segments">${t('r_app_home.28')}</a></div>
       <div class="list">
-        <a class="li" href="#/app/customers?f=near"><span class="ic">${icon('gift')}</span><span class="tx"><b>${fmt(near.length)} قريبون من مكافأة</b><span>ذكّرهم بحملة صغيرة يرجعون اليوم</span></span>${icon('chev','chev')}</a>
-        <a class="li" href="#/app/customers?f=drifting"><span class="ic">${icon('clock')}</span><span class="tx"><b>${fmt(drifting.length)} بدأوا يغيبون</b><span>لم يزوروا منذ 3 أسابيع أو أكثر</span></span>${icon('chev','chev')}</a>
-        <button class="li" id="shareJoin"><span class="ic">${icon('qr')}</span><span class="tx"><b>رمز الانضمام</b><span>اطبعه عند الكاشير ليسجّل العملاء بأنفسهم</span></span>${icon('chev','chev')}</button>
+        <a class="li" href="#/app/customers?f=near"><span class="ic">${icon('gift')}</span><span class="tx"><b>${fmt(near.length)} ${t('r_app_home.29')}</b><span>${t('r_app_home.30')}</span></span>${icon('chev','chev')}</a>
+        <a class="li" href="#/app/customers?f=drifting"><span class="ic">${icon('clock')}</span><span class="tx"><b>${fmt(drifting.length)} ${t('r_app_home.31')}</b><span>${t('r_app_home.32')}</span></span>${icon('chev','chev')}</a>
+        <button class="li" id="shareJoin"><span class="ic">${icon('qr')}</span><span class="tx"><b>${t('r_app_home.33')}</b><span>${t('r_app_home.34')}</span></span>${icon('chev','chev')}</button>
       </div>
     </div></div>`,
   mount(root){ $('#shareJoin',root).onclick=showJoinQR; }};
@@ -707,38 +758,38 @@ route('app/home',()=>{
 
 function showJoinQR(){
   const url=joinURL();
-  openSheet('رمز الانضمام',`
-    <p class="small muted">اطبع الرمز وحطّه عند الكاشير أو على الطاولة. العميل يمسحه بكاميرا جواله، يسجّل، وتنضاف البطاقة لمحفظته.</p>
+  openSheet(t('showJoinQR.1'),`
+    <p class="small muted">${t('showJoinQR.2')}</p>
     <div class="card" style="background:#fff;color:#0b1b3a;display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px">
       <b style="font-size:17px">${esc(S.business.name)}</b>
       <div style="width:200px">${qrSVG(url)}</div>
-      <span style="font-size:13px">امسح وانضم لبرنامج الولاء</span>
+      <span style="font-size:13px">${t('showJoinQR.3')}</span>
     </div>
-    <div class="field"><label>رابط الانضمام</label><input class="input ltr" style="text-align:left;font-size:13px" readonly value="${esc(url)}"></div>`,
-    `<button class="btn btn-ghost" id="cp">${icon('copy')} نسخ</button><a class="btn btn-primary" href="https://wa.me/?text=${encodeURIComponent('انضم لبرنامج ولاء '+S.business.name+': '+url)}" target="_blank" rel="noopener">${icon('share')} واتساب</a>`,
-    sh=>{ $('#cp',sh).onclick=()=>{ navigator.clipboard?.writeText(url).then(()=>toast('تم النسخ'),()=>toast('انسخ الرابط يدوياً')); }; });
+    <div class="field"><label>${t('showJoinQR.4')}</label><input class="input ltr" style="text-align:left;font-size:13px" readonly value="${esc(url)}"></div>`,
+    `<button class="btn btn-ghost" id="cp">${icon('copy')} ${t('showJoinQR.6')}</button><a class="btn btn-primary" href="https://wa.me/?text=${encodeURIComponent(t('showJoinQR.5')+S.business.name+': '+url)}" target="_blank" rel="noopener">${icon('share')} ${t('showJoinQR.7')}</a>`,
+    sh=>{ $('#cp',sh).onclick=()=>{ navigator.clipboard?.writeText(url).then(()=>toast(t('showJoinQR.8')),()=>toast(t('showJoinQR.9'))); }; });
 }
 
 /* ---------- App: Customers ---------- */
 route('app/customers',(q)=>{
-  const filters=[['all','الكل',()=>true],['near','قريبون من مكافأة',SEGMENT_TEMPLATES[2].test],['reward','لديهم مكافأة',SEGMENT_TEMPLATES[3].test],['drifting','غائبون',c=>daysSince(c.lastVisit)>21],['new','جدد',SEGMENT_TEMPLATES[5].test]];
+  const filters=[['all',t('r_app_customers.1'),()=>true],['near',t('r_app_customers.2'),SEGMENT_TEMPLATES[2].test],['reward',t('r_app_customers.3'),SEGMENT_TEMPLATES[3].test],['drifting',t('r_app_customers.4'),c=>daysSince(c.lastVisit)>21],['new',t('r_app_customers.5'),SEGMENT_TEMPLATES[5].test]];
   let f=q.get('f')||'all', term='';
   return {html:`<div class="view">
-    ${topbar('العملاء',{sub:`${fmt(S.customers.length)} عضو`,actions:`<button class="icon-btn" id="qrBtn" aria-label="رمز الانضمام">${icon('qr')}</button><button class="icon-btn" id="addBtn" aria-label="إضافة عميل">${icon('userplus')}</button>`})}
+    ${topbar(t('r_app_customers.6'),{sub:`${fmt(S.customers.length)} ${t('r_app_customers.7')}`,actions:`<button class="icon-btn" id="qrBtn" aria-label="${t('r_app_customers.8')}">${icon('qr')}</button><button class="icon-btn" id="addBtn" aria-label="${t('r_app_customers.9')}">${icon('userplus')}</button>`})}
     <div class="body with-tabs">
-      <div class="search">${icon('search')}<input class="input" id="q" placeholder="ابحث بالاسم أو الرقم أو رمز العضوية"></div>
+      <div class="search">${icon('search')}<input class="input" id="q" placeholder="${t('r_app_customers.10')}"></div>
       <div class="chips" id="chips"></div>
       <div id="list"></div>
     </div></div>`,
   mount(root){
     const draw=()=>{
       const fn=filters.find(x=>x[0]===f)[2];
-      $('#chips',root).innerHTML=filters.map(([k,l,t])=>`<button class="chip ${k===f?'on':''}" data-f="${k}">${l}<em>${fmt(S.customers.filter(t).length)}</em></button>`).join('');
+      $('#chips',root).innerHTML=filters.map(([k,l,tt])=>`<button class="chip ${k===f?'on':''}" data-f="${k}">${l}<em>${fmt(S.customers.filter(tt).length)}</em></button>`).join('');
       const items=S.customers.filter(fn).filter(c=>!term||(fullName(c)+c.phone+c.code).toLowerCase().includes(term));
       $('#list',root).innerHTML = items.length? `<div class="list">${items.map(c=>`<button class="li" data-c="${c.id}"><span class="avatar">${esc(initials(c))}</span>
-        <span class="tx"><b>${esc(fullName(c))}</b><span>${c.rewards?'🎁 مكافأة جاهزة · ':''}${fmt(c.balance)}/${fmt(S.program.required)} ${unitLabel()} · ${c.lastVisit?relTime(c.lastVisit):'لم يزر بعد'}</span></span>
+        <span class="tx"><b>${esc(fullName(c))}</b><span>${c.rewards?t('r_app_customers.11'):''}${fmt(c.balance)}/${fmt(S.program.required)} ${unitLabel()} · ${c.lastVisit?relTime(c.lastVisit):t('r_app_customers.12')}</span></span>
         <span style="width:44px"><span class="progress" style="display:block;height:6px"><i style="width:${c.balance/S.program.required*100}%"></i></span></span></button>`).join('')}</div>`
-        : `<div class="empty"><div class="ic">${icon('users')}</div><b>${S.customers.length?'لا نتائج':'لا يوجد عملاء بعد'}</b><span>${S.customers.length?'جرّب فلتر آخر أو كلمة بحث مختلفة.':'شارك رمز الانضمام أو أضف أول عميل يدوياً.'}</span>${S.customers.length?'':`<button class="btn btn-primary btn-sm" style="margin-top:8px" id="emptyAdd">${icon('plus')} إضافة عميل</button>`}</div>`;
+        : `<div class="empty"><div class="ic">${icon('users')}</div><b>${S.customers.length?t('r_app_customers.13'):t('r_app_customers.14')}</b><span>${S.customers.length?t('r_app_customers.15'):t('r_app_customers.16')}</span>${S.customers.length?'':`<button class="btn btn-primary btn-sm" style="margin-top:8px" id="emptyAdd">${icon('plus')} ${t('r_app_customers.9')}</button>`}</div>`;
       $('#emptyAdd',root)&&($('#emptyAdd',root).onclick=addCustomerSheet);
     };
     $('#chips',root).onclick=e=>{const b=e.target.closest('.chip'); if(b){f=b.dataset.f;draw();}};
@@ -751,24 +802,28 @@ route('app/customers',(q)=>{
 });
 
 function addCustomerSheet(after){
-  openSheet('إضافة عميل',`
+  openSheet(t('addCustomerSheet.1'),`
     <form id="cf" class="stack">
-      <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30"></div>
-      <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30"></div></div>
-      <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" placeholder="7XX XXX XXXX"></div></div>
-      <div class="field"><label>البريد الإلكتروني <span class="muted">(اختياري)</span></label><input class="input ltr" style="text-align:left" name="email" type="email"><span class="hint">مع البريد نرسل له رابط البطاقة، وبدونه ترسله أنت عبر واتساب.</span></div>
-      <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري)</span></label><input class="input" name="birthday" type="date"></div>
-      <div class="field"><span class="label">الجنس <span class="muted">(اختياري)</span></span>${seg('gender',[['m','ذكر'],['f','أنثى']],'')}</div>
+      <div class="grid-2"><div class="field"><label>${t('addCustomerSheet.4')}</label><input class="input" name="first" required maxlength="30"></div>
+      <div class="field"><label>${t('addCustomerSheet.5')}</label><input class="input" name="last" maxlength="30"></div></div>
+      <div class="field"><label>${t('addCustomerSheet.6')}</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required placeholder="7XX XXX XXXX"></div></div>
+      <div class="field"><label>${t('addCustomerSheet.7')} <span class="muted">${t('addCustomerSheet.8')}</span></label><input class="input ltr" style="text-align:left" name="email" type="email"><span class="hint">${t('addCustomerSheet.9')}</span></div>
+      <div class="field"><label>${t('addCustomerSheet.10')} <span class="muted">${t('addCustomerSheet.8')}</span></label><input class="input" name="birthday" type="date"></div>
+      <div class="field"><span class="label">${t('addCustomerSheet.11')} <span class="muted">${t('addCustomerSheet.8')}</span></span>${seg('gender',[['m',t('addCustomerSheet.2')],['f',t('addCustomerSheet.3')]],'')}</div>
     </form>`,
-    `<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="save">إضافة عميل</button>`,
+    `<button class="btn btn-ghost" data-close-sheet>${t('addCustomerSheet.12')}</button><button class="btn btn-primary" id="save">${t('addCustomerSheet.1')}</button>`,
     sh=>{
       let gender=''; bindSeg(sh,'gender',v=>gender=v);
       $('#save',sh).onclick=async()=>{
         const form=$('#cf',sh); if(!form.reportValidity()) return;
-        const fd=new FormData(form), btn=$('#save',sh); btn.disabled=true;
+        const fd=new FormData(form), btn=$('#save',sh), phone=normPhone(fd.get('phone')), cc=fd.get('cc');
+        if(!validPhone(phone)) return toast(t('addCustomerSheet.13'));
+        const dup=S.customers.find(x=>x.cc===cc&&x.phone===phone);
+        if(dup){ closeSheet(); toast(t('addCustomerSheet.14')); return customerSheet(dup,after); }
+        btn.disabled=true;
         try{
-          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone:fd.get('phone').replace(/\s/g,''),cc:fd.get('cc'),email:fd.get('email'),birthday:fd.get('birthday'),gender});
-          closeSheet(); toast('تمت إضافة العميل'); after&&after(); sendCardSheet(c);
+          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc,email:fd.get('email'),birthday:fd.get('birthday'),gender});
+          closeSheet(); toast(t('addCustomerSheet.15')); after&&after(); sendCardSheet(c);
         }catch(e){ btn.disabled=false; toast(errMsg(e)); }
       };
     });
@@ -776,57 +831,57 @@ function addCustomerSheet(after){
 function sendCardSheet(c){
   const url=joinURL()+'?m='+c.code;
   const cc=country(c.cc);
-  const wa=`https://wa.me/${(cc.dial+c.phone).replace(/\D/g,'')}?text=${encodeURIComponent(`أهلاً ${c.first}! هذي بطاقة ولائك في ${S.business.name} — أضفها لمحفظتك: ${url}`)}`;
-  openSheet('أرسل البطاقة للعميل',`${passHTML({name:shortName(c),count:c.balance,code:c.code})}
-    <p class="small muted center">أرسل الرابط ليضيف ${esc(c.first)} البطاقة إلى Google Wallet.</p>`,
-    `<button class="btn btn-ghost" id="cp">${icon('copy')} نسخ الرابط</button><a class="btn btn-primary" href="${wa}" target="_blank" rel="noopener">${icon('send')} واتساب</a>`,
-    sh=>{ $('#cp',sh).onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast('تم النسخ'),()=>{}); });
+  const wa=`https://wa.me/${(cc.dial+c.phone).replace(/\D/g,'')}?text=${encodeURIComponent(`${t('sendCardSheet.1',{p0:c.first,p1:S.business.name})} ${url}`)}`;
+  openSheet(t('sendCardSheet.2'),`${passHTML({name:shortName(c),count:c.balance,code:c.code})}
+    <p class="small muted center">${t('sendCardSheet.3',{p0:esc(c.first)})} Google Wallet.</p>`,
+    `<button class="btn btn-ghost" id="cp">${icon('copy')} ${t('sendCardSheet.4')}</button><a class="btn btn-primary" href="${wa}" target="_blank" rel="noopener">${icon('send')} ${t('sendCardSheet.5')}</a>`,
+    sh=>{ $('#cp',sh).onclick=()=>navigator.clipboard?.writeText(url).then(()=>toast(t('sendCardSheet.6')),()=>{}); });
 }
 function customerSheet(c,after){
   if(!c) return;
   const hist=S.events.filter(e=>e.cid===c.id).sort((a,b)=>b.at-a.at).slice(0,6);
-  const label={join:'انضم للبرنامج',earn:`+${S.program.type==='points'?'نقاط':'ختم'}`,redeem:'استلم مكافأة'};
+  const label={join:t('customerSheet.1'),earn:`+${S.program.type==='points'?t('customerSheet.2'):t('customerSheet.3')}`,redeem:t('customerSheet.4')};
   openSheet(esc(fullName(c)),`
     ${passHTML({name:shortName(c),count:c.balance,code:c.code})}
     <div class="stats3">
-      <div class="kpi"><span class="l" style="justify-content:center">الزيارات</span><div class="v">${fmt(S.events.filter(e=>e.cid===c.id&&e.kind==='earn').length)}</div></div>
-      <div class="kpi"><span class="l" style="justify-content:center">مكافآت جاهزة</span><div class="v">${fmt(c.rewards)}</div></div>
-      <div class="kpi"><span class="l" style="justify-content:center">مستلمة</span><div class="v">${fmt(c.redeemed)}</div></div>
+      <div class="kpi"><span class="l" style="justify-content:center">${t('customerSheet.7')}</span><div class="v">${fmt(S.events.filter(e=>e.cid===c.id&&e.kind==='earn').length)}</div></div>
+      <div class="kpi"><span class="l" style="justify-content:center">${t('customerSheet.8')}</span><div class="v">${fmt(c.rewards)}</div></div>
+      <div class="kpi"><span class="l" style="justify-content:center">${t('customerSheet.9')}</span><div class="v">${fmt(c.redeemed)}</div></div>
     </div>
     <div class="list">
-      <div class="li"><span class="ic">${icon('phone')}</span><span class="tx"><b class="ltr" style="text-align:right">${country(c.cc).dial} ${esc(c.phone)}</b><span>انضم ${relTime(c.joined)} · ${c.source==='qr'?'عبر رمز الانضمام':'أضيف يدوياً'}</span></span></div>
+      <div class="li"><span class="ic">${icon('phone')}</span><span class="tx"><b class="ltr align-s">${country(c.cc).dial} ${esc(c.phone)}</b><span>${t('customerSheet.10')} ${relTime(c.joined)} · ${c.source==='qr'?t('customerSheet.5'):t('customerSheet.6')}</span></span></div>
       ${hist.map(e=>`<div class="li"><span class="ic">${icon(e.kind==='redeem'?'gift':e.kind==='join'?'userplus':'sparkle')}</span><span class="tx"><b>${label[e.kind]}${e.kind==='earn'&&e.amount>1?' '+fmt(e.amount):''}</b><span>${relTime(e.at)}</span></span></div>`).join('')}
     </div>`,
-    `<button class="btn btn-ghost" id="send">${icon('send')} إرسال البطاقة</button><button class="btn btn-primary" id="stamp">${icon('scan')} خدمة العميل</button>`,
+    `<button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
     sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after); });
 }
 
 /* ---------- App: Scan (cashier tool) ---------- */
 let camStream=null, camTimer=null;
-function stopCamera(){ if(camTimer){cancelAnimationFrame(camTimer);camTimer=null;} if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;} }
+function stopCamera(){ if(camTimer){cancelAnimationFrame(camTimer);camTimer=null;} if(camStream){camStream.getTracks().forEach(tt=>tt.stop());camStream=null;} }
 
 route('app/scan',()=>({html:`<div class="view">
-    ${topbar('أداة الكاشير',{sub:'امسح بطاقة العميل من محفظته'})}
+    ${topbar(t('r_app_scan.1'),{sub:t('r_app_scan.2')})}
     <div class="body with-tabs">
-      <div class="scanner" id="scanner"><div class="frame"></div><div class="msg">${icon('camera')}<div>شغّل الكاميرا وامسح رمز QR في بطاقة العميل.</div></div></div>
-      <button class="btn btn-primary btn-block" id="cam">${icon('camera')} تشغيل الكاميرا</button>
+      <div class="scanner" id="scanner"><div class="frame"></div><div class="msg">${icon('camera')}<div>${t('r_app_scan.4')}</div></div></div>
+      <button class="btn btn-primary btn-block" id="cam">${icon('camera')} ${t('r_app_scan.5')}</button>
       <div class="divider"></div>
-      <div class="field"><label>أو أدخل رمز العضوية / رقم الجوال</label>
-        <div class="row"><input class="input ltr" id="code" style="text-align:left" placeholder="M-XXXXXXXX"><button class="btn btn-ghost" id="find" style="min-height:48px">بحث</button></div></div>
-      ${S.customers.length?`<div class="section-t"><h3>آخر العملاء</h3></div>
-      <div class="list">${[...S.customers].sort((a,b)=>(b.lastVisit||b.joined)-(a.lastVisit||a.joined)).slice(0,4).map(c=>`<button class="li" data-c="${c.id}"><span class="avatar">${esc(initials(c))}</span><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr" style="text-align:right">${c.code}</span></span>${icon('chev','chev')}</button>`).join('')}</div>`:''}
+      <div class="field"><label>${t('r_app_scan.6')}</label>
+        <div class="row"><input class="input ltr" id="code" style="text-align:left" placeholder="M-XXXXXXXX"><button class="btn btn-ghost" id="find" style="min-height:48px">${t('r_app_scan.7')}</button></div></div>
+      ${S.customers.length?`<div class="section-t"><h3>${t('r_app_scan.3')}</h3></div>
+      <div class="list">${[...S.customers].sort((a,b)=>(b.lastVisit||b.joined)-(a.lastVisit||a.joined)).slice(0,4).map(c=>`<button class="li" data-c="${c.id}"><span class="avatar">${esc(initials(c))}</span><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr align-s">${c.code}</span></span>${icon('chev','chev')}</button>`).join('')}</div>`:''}
     </div></div>`,
   mount(root){
-    const find=v=>{ v=(v||'').trim().toUpperCase().replace(/\s/g,''); const m=v.match(/M-[A-Z0-9]{8,10}/); const key=m?m[0]:v;
+    const find=v=>{ v=(v||'').trim().toUpperCase().replace(/\s/g,''); const m=v.match(/M-[A-Z0-9]{8,32}/); const key=m?m[0]:v;
       return S.customers.find(c=>c.code===key || (key.length>5 && (country(c.cc).dial+c.phone).replace(/\D/g,'').endsWith(key.replace(/\D/g,'')))); };
-    const open=v=>{ const c=find(v); if(c){ stopCamera(); serveCustomer(c); } else toast('لم نجد عميلاً بهذا الرمز'); };
+    const open=v=>{ const c=find(v); if(c){ stopCamera(); serveCustomer(c); } else toast(t('r_app_scan.8')); };
     $('#find',root).onclick=()=>open($('#code',root).value);
     $('#code',root).onkeydown=e=>{ if(e.key==='Enter') open(e.target.value); };
     root.addEventListener('click',e=>{ const b=e.target.closest('[data-c]'); if(b) serveCustomer(S.customers.find(c=>c.id===b.dataset.c)); });
     $('#cam',root).onclick=async()=>{
       const box=$('#scanner',root);
       if(!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia){
-        box.querySelector('.msg').innerHTML=`${icon('camera')}<div>متصفحك لا يدعم المسح المباشر. استخدم الإدخال اليدوي، أو افتح الصفحة من Chrome على أندرويد.</div>`; return; }
+        box.querySelector('.msg').innerHTML=`${icon('camera')}<div>${t('r_app_scan.9')}</div>`; return; }
       try{
         camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
         box.querySelector('.msg')?.remove();
@@ -835,7 +890,7 @@ route('app/scan',()=>({html:`<div class="view">
         const det=new BarcodeDetector({formats:['qr_code']});
         const tick=async()=>{ if(!camStream) return; try{ const r=await det.detect(v); if(r[0]){ open(r[0].rawValue); return; } }catch(e){} camTimer=requestAnimationFrame(tick); };
         tick();
-      }catch(e){ toast('لم يُسمح باستخدام الكاميرا'); }
+      }catch(e){ toast(t('r_app_scan.10')); }
     };
   }, unmount:stopCamera}));
 
@@ -843,29 +898,29 @@ function serveCustomer(c,after){
   if(!c) return;
   const p=S.program, pts=p.type==='points';
   const render=(pop=-1)=>`${passHTML({name:shortName(c),count:c.balance,code:c.code,qr:false,popIndex:pop})}
-    ${c.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${fmt(c.rewards)} مكافأة جاهزة</b><span>${esc(rewardText())}</span></div><button class="btn btn-sm" id="redeem">استبدال</button></div>`:''}
-    ${pts?`<div class="field"><label>مبلغ الفاتورة (${S.business.currency})</label><input class="input ltr" id="amt" type="number" min="0" inputmode="decimal" style="text-align:left" placeholder="0"><span class="hint">كل ${fmt(p.pointsPerUnit)} ${S.business.currency} = 1 نقطة</span></div>`
-         :`<div class="field"><span class="label">عدد الأختام</span><div class="stepper"><button type="button" id="dec">−</button><output id="n">1</output><button type="button" id="inc">+</button></div></div>`}`;
+    ${c.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${fmt(c.rewards)} ${t('serveCustomer.1')}</b><span>${esc(rewardText())}</span></div><button class="btn btn-sm" id="redeem">${t('serveCustomer.2')}</button></div>`:''}
+    ${pts?`<div class="field"><label>${t('serveCustomer.3')} (${S.business.currency})</label><input class="input ltr" id="amt" type="number" min="0" inputmode="decimal" style="text-align:left" placeholder="0"><span class="hint">${t('serveCustomer.4',{p0:fmt(p.pointsPerUnit),p1:S.business.currency})}</span></div>`
+         :`<div class="field"><span class="label">${t('serveCustomer.5')}</span><div class="stepper"><button type="button" id="dec">−</button><output id="n">1</output><button type="button" id="inc">+</button></div></div>`}`;
   openSheet(esc(fullName(c)),`<div id="srv">${render()}</div>`,
-    `<button class="btn btn-ghost" data-close-sheet>إغلاق</button><button class="btn btn-primary" id="go">${icon('check')} ${pts?'إضافة النقاط':'تأكيد الختم'}</button>`,
+    `<button class="btn btn-ghost" data-close-sheet>${t('serveCustomer.8')}</button><button class="btn btn-primary" id="go">${icon('check')} ${pts?t('serveCustomer.6'):t('serveCustomer.7')}</button>`,
     sh=>{
       let n=1;
       const wire=()=>{
         $('#inc',sh)&&($('#inc',sh).onclick=()=>{n=Math.min(10,n+1);$('#n',sh).textContent=n;});
         $('#dec',sh)&&($('#dec',sh).onclick=()=>{n=Math.max(1,n-1);$('#n',sh).textContent=n;});
-        $('#redeem',sh)&&($('#redeem',sh).onclick=async()=>{ try{ await redeem(c); }catch(e){ return toast(errMsg(e)); } toast('تم استبدال المكافأة 🎉'); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
+        $('#redeem',sh)&&($('#redeem',sh).onclick=async()=>{ try{ await redeem(c); }catch(e){ return toast(errMsg(e)); } toast(t('serveCustomer.9')); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
       };
       wire();
       $('#go',sh).onclick=async()=>{
-        if(p.status!=='active'){ toast('فعّل البرنامج أولاً من صفحة البرنامج'); return; }
+        if(p.status!=='active'){ toast(t('serveCustomer.10')); return; }
         let amount=n;
-        if(pts){ const v=+($('#amt',sh).value||0); amount=Math.floor(v/(p.pointsPerUnit||1)); if(amount<1){ toast('أدخل مبلغاً صحيحاً'); return; } }
+        if(pts){ const v=+($('#amt',sh).value||0); amount=Math.floor(v/(p.pointsPerUnit||1)); if(amount<1){ toast(t('serveCustomer.11')); return; } }
         const before=c.balance; let got;
         const goBtn=$('#go',sh); goBtn.disabled=true;
         try{ got=await earn(c,amount); }catch(e){ goBtn.disabled=false; return toast(errMsg(e)); }
         goBtn.disabled=false;
         $('#srv',sh).innerHTML=render(got?-1:Math.min(before+amount-1,p.required-1)); wire();
-        toast(got?`اكتملت البطاقة! ${got>1?fmt(got)+' مكافآت':'مكافأة'} جاهزة 🎉`:`تمت إضافة ${fmt(amount)} ${unitLabel()}`);
+        toast(got?`${t('serveCustomer.15',{p0:got>1?fmt(got)+t('serveCustomer.12'):t('serveCustomer.13')})} 🎉`:`${t('serveCustomer.14')} ${fmt(amount)} ${unitLabel()}`);
         after&&after();
       };
     });
@@ -873,66 +928,66 @@ function serveCustomer(c,after){
 
 /* ---------- App: Campaigns ---------- */
 route('app/campaigns',()=>{
-  const audiences=[{id:'all',title:'الجميع',test:()=>true},{id:'custom',title:'عملاء محددون…',test:()=>false},...SEGMENT_TEMPLATES.map(t=>({id:t.id,title:t.title,test:t.test})),...S.segments.map(s=>({id:s.id,title:s.title,test:SEGMENT_TEMPLATES.find(t=>t.id===s.base)?.test||(()=>true)}))];
+  const audiences=[{id:'all',title:t('r_app_campaigns.1'),test:()=>true},{id:'custom',title:t('r_app_campaigns.2'),test:()=>false},...SEGMENT_TEMPLATES.map(tt=>({id:tt.id,title:tt.title,test:tt.test})),...S.segments.map(s=>({id:s.id,title:segTitle(s),test:SEGMENT_TEMPLATES.find(tt=>tt.id===s.base)?.test||(()=>true)}))];
   const st={aud:'all',when:'now',ids:new Set()};
   return {html:`<div class="view">
-    ${topbar('الحملات',{sub:'رسالة تظهر على شاشة قفل عملائك'})}
+    ${topbar(t('r_app_campaigns.3'),{sub:t('r_app_campaigns.4')})}
     <div class="body with-tabs">
       <div class="card stack">
-        <div class="field"><label>الفئة المستهدفة</label><select class="select" id="aud">${audiences.map(a=>`<option value="${a.id}">${esc(a.title)}</option>`).join('')}</select>
+        <div class="field"><label>${t('r_app_campaigns.9')}</label><select class="select" id="aud">${audiences.map(a=>`<option value="${a.id}">${esc(a.title)}</option>`).join('')}</select>
           <span class="hint" id="audCount"></span></div>
-        <div class="field"><label>اسم الحملة</label><input class="input" id="cname" maxlength="40" placeholder="مثال: عروض الجمعة"><span class="hint">لسجلاتك فقط — لا يراه العملاء.</span></div>
-        <div class="field"><div class="row-between"><label>نص الحملة</label>${counterOf('',180)}</div><textarea class="textarea" id="ctext" data-max="180" maxlength="180" placeholder="مثال: عرض اليوم: الختم مضاعف على كل المشروبات ☕"></textarea><span class="hint">هذا ما يقرأه عميلك على شاشة القفل.</span></div>
-        ${S.cloud?`<p class="tiny muted">الإرسال فوري عبر Google Wallet، ويصل فقط لمن أضاف بطاقته للمحفظة. حد Google: 3 إشعارات لكل بطاقة كل 24 ساعة.</p>`
-      :`<div class="field"><span class="label">التوقيت</span>${seg('when',[['now','إرسال الآن'],['later','جدولة']],'now')}<input class="input" type="datetime-local" id="whenAt" hidden></div>`}
+        <div class="field"><label>${t('r_app_campaigns.10')}</label><input class="input" id="cname" maxlength="40" placeholder="${t('r_app_campaigns.11')}"><span class="hint">${t('r_app_campaigns.12')}</span></div>
+        <div class="field"><div class="row-between"><label>${t('r_app_campaigns.13')}</label>${counterOf('',180)}</div><textarea class="textarea" id="ctext" data-max="180" maxlength="180" placeholder="${t('r_app_campaigns.14')} ☕"></textarea><span class="hint">${t('r_app_campaigns.15')}</span></div>
+        ${S.cloud?`<p class="tiny muted">${t('r_app_campaigns.5')}</p>`
+      :`<div class="field"><span class="label">${t('r_app_campaigns.8')}</span>${seg('when',[['now',t('r_app_campaigns.6')],['later',t('r_app_campaigns.7')]],'now')}<input class="input" type="datetime-local" id="whenAt" hidden></div>`}
       </div>
-      <div class="section-t"><h3>كيف سيظهر</h3></div>
-      <div class="phone-mock"><div class="time">9:41</div><div class="date">شاشة القفل</div>
-        <div class="notif"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">${esc(bizInitial())}</div><div class="nt"><b>${esc(S.business.name)} <em>الآن</em></b><span id="pv">نص حملتك يظهر هنا.</span></div></div></div>
-      <button class="btn btn-primary btn-block" id="sendC" disabled>${icon('send')} إرسال الحملة</button>
-      <div class="section-t"><h3>سجل الحملات</h3></div>
+      <div class="section-t"><h3>${t('r_app_campaigns.16')}</h3></div>
+      <div class="phone-mock"><div class="time">9:41</div><div class="date">${t('r_app_campaigns.17')}</div>
+        <div class="notif"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">${esc(bizInitial())}</div><div class="nt"><b>${esc(S.business.name)} <em>${t('r_app_campaigns.18')}</em></b><span id="pv">${t('r_app_campaigns.19')}</span></div></div></div>
+      <button class="btn btn-primary btn-block" id="sendC" disabled>${icon('send')} ${t('r_app_campaigns.20')}</button>
+      <div class="section-t"><h3>${t('r_app_campaigns.21')}</h3></div>
       <div id="hist"></div>
     </div></div>`,
   mount(root){
     bindCounters(root);
     const recips=()=>st.aud==='custom'?S.customers.filter(c=>st.ids.has(c.id)):S.customers.filter(audiences.find(x=>x.id===st.aud).test);
-    const cnt=()=>{ const n=recips().length; $('#audCount',root).textContent=st.aud==='custom'?`${fmt(n)} عميل محدد`:`${fmt(n)} عميل ضمن هذه الفئة`; return n; };
-    const pick=()=>openSheet('اختر العملاء',`<div class="search"><input class="input" id="pq" placeholder="ابحث بالاسم أو الرقم"></div>
-      <div class="row between"><span class="small muted" id="pc"></span><button class="btn btn-ghost btn-sm" id="pall">تحديد الكل</button></div><div class="list" id="pl"></div>`,
-      `<button class="btn btn-primary" id="pok">تم</button>`,sh=>{
+    const cnt=()=>{ const n=recips().length; $('#audCount',root).textContent=st.aud==='custom'?`${fmt(n)} ${t('r_app_campaigns.22')}`:`${fmt(n)} ${t('r_app_campaigns.23')}`; return n; };
+    const pick=()=>openSheet(t('r_app_campaigns.24'),`<div class="search"><input class="input" id="pq" placeholder="${t('r_app_campaigns.25')}"></div>
+      <div class="row between"><span class="small muted" id="pc"></span><button class="btn btn-ghost btn-sm" id="pall">${t('r_app_campaigns.26')}</button></div><div class="list" id="pl"></div>`,
+      `<button class="btn btn-primary" id="pok">${t('r_app_campaigns.27')}</button>`,sh=>{
         let term='';
         const draw=()=>{ const items=S.customers.filter(c=>!term||(fullName(c)+c.phone).toLowerCase().includes(term));
-          $('#pl',sh).innerHTML=items.map(c=>`<label class="li"><input type="checkbox" data-id="${c.id}" ${st.ids.has(c.id)?'checked':''} style="width:20px;height:20px;accent-color:var(--ice-hi)"><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr" style="text-align:right">${country(c.cc).dial} ${esc(c.phone)}</span></span></label>`).join('')||'<div class="empty"><b>لا نتائج</b></div>';
-          $('#pc',sh).textContent=`${fmt(st.ids.size)} محدد`; };
+          $('#pl',sh).innerHTML=items.map(c=>`<label class="li"><input type="checkbox" data-id="${c.id}" ${st.ids.has(c.id)?'checked':''} style="width:20px;height:20px;accent-color:var(--ice-hi)"><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr align-s">${country(c.cc).dial} ${esc(c.phone)}</span></span></label>`).join('')||t('r_app_campaigns.28');
+          $('#pc',sh).textContent=`${fmt(st.ids.size)} ${t('r_app_campaigns.29')}`; };
         $('#pq',sh).oninput=e=>{term=e.target.value.trim().toLowerCase();draw();};
-        $('#pl',sh).onchange=e=>{ const i=e.target.dataset.id; if(!i) return; e.target.checked?st.ids.add(i):st.ids.delete(i); $('#pc',sh).textContent=`${fmt(st.ids.size)} محدد`; };
+        $('#pl',sh).onchange=e=>{ const i=e.target.dataset.id; if(!i) return; e.target.checked?st.ids.add(i):st.ids.delete(i); $('#pc',sh).textContent=`${fmt(st.ids.size)} ${t('r_app_campaigns.29')}`; };
         $('#pall',sh).onclick=()=>{ S.customers.forEach(c=>st.ids.add(c.id)); draw(); };
         $('#pok',sh).onclick=()=>{ closeSheet(); cnt(); valid(); };
         draw(); });
     const valid=()=>{ $('#sendC',root).disabled=!$('#ctext',root).value.trim() || (st.when==='later'&&!$('#whenAt',root).value) || (st.aud==='custom'&&!st.ids.size); };
-    const hist=()=>{ $('#hist',root).innerHTML=S.campaigns.length?`<div class="list">${[...S.campaigns].reverse().map(c=>`<div class="li"><span class="ic">${icon(c.scheduled?'clock':'send')}</span><span class="tx"><b>${esc(c.name||'حملة')}</b><span>${esc(c.text)}</span></span><span class="pill ${c.scheduled?'warn':'ok'}">${c.scheduled?'مجدولة':fmt(c.count)+' وصلتهم'}</span></div>`).join('')}</div>`
-      :`<div class="empty"><div class="ic">${icon('send')}</div><b>لم تُرسل أي حملة بعد</b><span>أول حملة سترسلها ستظهر هنا مع عدد من وصلتهم.</span></div>`; };
+    const hist=()=>{ $('#hist',root).innerHTML=S.campaigns.length?`<div class="list">${[...S.campaigns].reverse().map(c=>`<div class="li"><span class="ic">${icon(c.scheduled?'clock':'send')}</span><span class="tx"><b>${esc(c.name||t('r_app_campaigns.30'))}</b><span>${esc(c.text)}</span></span><span class="pill ${c.scheduled?'warn':'ok'}">${c.scheduled?t('r_app_campaigns.31'):fmt(c.count)+t('r_app_campaigns.32')}</span></div>`).join('')}</div>`
+      :`<div class="empty"><div class="ic">${icon('send')}</div><b>${t('r_app_campaigns.33')}</b><span>${t('r_app_campaigns.34')}</span></div>`; };
     $('#aud',root).onchange=e=>{st.aud=e.target.value; cnt(); valid(); if(st.aud==='custom') pick();};
-    $('#ctext',root).oninput=e=>{ $('#pv',root).textContent=e.target.value||'نص حملتك يظهر هنا.'; valid(); };
+    $('#ctext',root).oninput=e=>{ $('#pv',root).textContent=e.target.value||t('r_app_campaigns.19'); valid(); };
     bindSeg(root,'when',v=>{st.when=v;$('#whenAt',root).hidden=v!=='later';valid();});
     const whenAt=$('#whenAt',root); if(whenAt) whenAt.oninput=valid;
     $('#sendC',root).onclick=async()=>{
       const list=recips(), n=list.length, text=$('#ctext',root).value.trim(), name=$('#cname',root).value.trim();
       const btn=$('#sendC',root); let rec={id:uid(),name,text,audience:st.aud,count:n,at:Date.now(),scheduled:null};
       if(isCloud()){
-        if(!n) return toast('لا يوجد عملاء في هذه الفئة');
+        if(!n) return toast(t('r_app_campaigns.35'));
         btn.disabled=true;
         const r=await callWallet('message',{customer_ids:list.map(c=>c.id),header:S.business.name,body:text});
-        if(r.error==='wallet_not_configured'){ btn.disabled=false; return toast('إرسال الحملات يحتاج تفعيل Google Wallet أولاً'); }
-        if(r.error){ btn.disabled=false; return toast('تعذّر إرسال الحملة، حاول لاحقاً'); }
+        if(r.error==='wallet_not_configured'){ btn.disabled=false; return toast(t('r_app_campaigns.36')); }
+        if(r.error){ btn.disabled=false; return toast(t('r_app_campaigns.37')); }
         rec={...rec,count:r.sent,delivered:r.sent,failed:r.failed};
-        toast(`وصلت إلى ${fmt(r.sent)} عميل`+(r.not_in_wallet?` · ${fmt(r.not_in_wallet)} لم يضيفوا البطاقة بعد`:'')+(r.failed?` · ${fmt(r.failed)} تعذّر`:''));
+        toast(`${t('r_app_campaigns.38',{p0:fmt(r.sent)})}`+(r.not_in_wallet?` · ${fmt(r.not_in_wallet)} ${t('r_app_campaigns.39')}`:'')+(r.failed?` · ${fmt(r.failed)} ${t('r_app_campaigns.40')}`:''));
       }else{
         rec.scheduled=st.when==='later'?+new Date($('#whenAt',root).value):null;
-        toast(rec.scheduled?'تمت جدولة الحملة':`أُرسلت إلى ${fmt(n)} عميل`);
+        toast(rec.scheduled?t('r_app_campaigns.41'):`${t('r_app_campaigns.42',{p0:fmt(n)})}`);
       }
       S.campaigns.push(rec); save();
-      $('#ctext',root).value=''; $('#cname',root).value=''; $('#pv',root).textContent='نص حملتك يظهر هنا.'; bindCounters(root); valid(); hist();
+      $('#ctext',root).value=''; $('#cname',root).value=''; $('#pv',root).textContent=t('r_app_campaigns.19'); bindCounters(root); valid(); hist();
     };
     cnt(); hist();
   }};
@@ -940,18 +995,18 @@ route('app/campaigns',()=>{
 
 /* ---------- App: Segments ---------- */
 route('app/segments',()=>({html:`<div class="view">
-    ${topbar('الفئات المستهدفة',{back:'#/app/more',sub:'أنشئ شريحة مرة، واستخدمها في أي حملة'})}
+    ${topbar(t('r_app_segments.1'),{back:'#/app/more',sub:t('r_app_segments.2')})}
     <div class="body">
       <div id="saved"></div>
-      <div class="section-t"><h3>قوالب جاهزة</h3></div>
-      <div class="list">${SEGMENT_TEMPLATES.map(t=>`<div class="li"><span class="ic">${icon('target')}</span><span class="tx"><b>${t.title} <span class="pill" style="display:inline-flex;margin-inline-start:4px">${fmt(S.customers.filter(t.test).length)}</span></b><span>${t.desc}</span></span><button class="btn btn-ghost btn-sm" data-t="${t.id}">${icon('plus')} إضافة</button></div>`).join('')}</div>
+      <div class="section-t"><h3>${t('r_app_segments.4')}</h3></div>
+      <div class="list">${SEGMENT_TEMPLATES.map(tt=>`<div class="li"><span class="ic">${icon('target')}</span><span class="tx"><b>${tt.title} <span class="pill" style="display:inline-flex;margin-inline-start:4px">${fmt(S.customers.filter(tt.test).length)}</span></b><span>${tt.desc}</span></span><button class="btn btn-ghost btn-sm" data-t="${tt.id}">${icon('plus')} ${t('r_app_segments.3')}</button></div>`).join('')}</div>
     </div></div>`,
   mount(root){
-    const draw=()=>{ $('#saved',root).innerHTML=S.segments.length?`<div class="section-t"><h3>فئاتك</h3></div><div class="list" style="margin-top:12px">${S.segments.map(s=>{const t=SEGMENT_TEMPLATES.find(x=>x.id===s.base);return `<div class="li"><span class="ic">${icon('users')}</span><span class="tx"><b>${esc(s.title)}</b><span>${fmt(S.customers.filter(t.test).length)} عميل · ${t.desc}</span></span><button class="icon-btn" data-del="${s.id}" aria-label="حذف">${icon('trash')}</button></div>`}).join('')}</div>`
-      :`<div class="empty"><div class="ic">${icon('target')}</div><b>لا توجد فئات بعد</b><span>ابدأ من قالب جاهز في الأسفل.</span></div>`; };
+    const draw=()=>{ $('#saved',root).innerHTML=S.segments.length?`<div class="section-t"><h3>${t('r_app_segments.7')}</h3></div><div class="list" style="margin-top:12px">${S.segments.map(s=>{const tt=SEGMENT_TEMPLATES.find(x=>x.id===s.base);return `<div class="li"><span class="ic">${icon('users')}</span><span class="tx"><b>${esc(segTitle(s))}</b><span>${fmt(S.customers.filter(tt.test).length)} ${t('r_app_segments.5')} · ${tt.desc}</span></span><button class="icon-btn" data-del="${s.id}" aria-label="${t('r_app_segments.6')}">${icon('trash')}</button></div>`}).join('')}</div>`
+      :`<div class="empty"><div class="ic">${icon('target')}</div><b>${t('r_app_segments.8')}</b><span>${t('r_app_segments.9')}</span></div>`; };
     root.addEventListener('click',e=>{
       const a=e.target.closest('[data-t]'), d=e.target.closest('[data-del]');
-      if(a){ const t=SEGMENT_TEMPLATES.find(x=>x.id===a.dataset.t); if(S.segments.some(s=>s.base===t.id)) return toast('الفئة مضافة مسبقاً'); S.segments.push({id:uid('s'),base:t.id,title:t.title}); save(); draw(); toast('تمت إضافة الفئة'); }
+      if(a){ const tt=SEGMENT_TEMPLATES.find(x=>x.id===a.dataset.t); if(S.segments.some(s=>s.base===tt.id)) return toast(t('r_app_segments.10')); S.segments.push({id:uid('s'),base:tt.id,title:tt.title}); save(); draw(); toast(t('r_app_segments.11')); }
       if(d){ S.segments=S.segments.filter(s=>s.id!==d.dataset.del); save(); draw(); }
     });
     draw();
@@ -959,88 +1014,89 @@ route('app/segments',()=>({html:`<div class="view">
 
 /* ---------- App: More ---------- */
 route('app/more',()=>({html:`<div class="view">
-    ${topbar('المزيد')}
+    ${topbar(t('r_app_more.1'))}
     <div class="body with-tabs">
-      <div class="card flat row"><div class="pass-logo" style="background:${S.design.bg};color:${S.design.fg};width:46px;height:46px">${S.design.logo?`<img src="${S.design.logo}" alt="">`:esc(bizInitial())}</div>
+      <div class="card flat row between"><span class="label">${t('lang.label')}</span>${langSwitchHTML()}</div>
+      <div class="card flat row"><div class="pass-logo" style="background:${S.design.bg};color:${S.design.fg};width:46px;height:46px">${(S.design.logo&&(safeLogo(S.design.logo)||/^data:image\//.test(S.design.logo)))?`<img src="${esc(S.design.logo)}" alt="">`:esc(bizInitial())}</div>
         <div style="flex:1"><b style="color:var(--ice-hi)">${esc(S.business.name)}</b><div class="small muted">${esc(typeOf(S.business.type)?.label||'')} · ${esc(S.user?.email||'')}</div></div>
-        <span class="pill ${S.program.status==='active'?'ok':'warn'}"><span class="dot"></span>${S.program.status==='active'?'فعّال':'مسودة'}</span></div>
-      <div class="section-t"><h3>الإعداد</h3></div>
+        <span class="pill ${S.program.status==='active'?'ok':'warn'}"><span class="dot"></span>${S.program.status==='active'?t('r_app_more.2'):t('r_app_more.3')}</span></div>
+      <div class="section-t"><h3>${t('r_app_more.20')}</h3></div>
       <div class="list">
-        ${[['app/program','gift','البرنامج','نوع البرنامج والمكافأة والسياسات'],['app/designer','palette','مصمم البطاقة','الألوان والشعار وأيقونة الختم'],['app/branches','pin','الفروع وإشعار القرب',`${fmt(S.branches.length)} فرع`],['app/team','team','الفريق',`${fmt(S.team.length)} موظف`],['app/segments','target','الفئات المستهدفة',`${fmt(S.segments.length)} فئة`],['app/settings','sliders','الإعدادات','اللغة والمنطقة الزمنية والعملة'],['app/subscription','wallet','الاشتراك','الباقة والفوترة']]
-          .map(([h,i,t,s])=>`<a class="li" href="#/${h}"><span class="ic">${icon(i)}</span><span class="tx"><b>${t}</b><span>${s}</span></span>${icon('chev','chev')}</a>`).join('')}
+        ${[['app/program','gift',t('r_app_more.4'),t('r_app_more.5')],['app/designer','palette',t('r_app_more.6'),t('r_app_more.7')],['app/branches','pin',t('r_app_more.8'),`${fmt(S.branches.length)} ${t('r_app_more.9')}`],['app/team','team',t('r_app_more.10'),`${fmt(S.team.length)} ${t('r_app_more.11')}`],['app/segments','target',t('r_app_more.12'),`${fmt(S.segments.length)} ${t('r_app_more.13')}`],['app/settings','sliders',t('r_app_more.14'),t('r_app_more.15')],['app/subscription','wallet',t('r_app_more.16'),t('r_app_more.17')]]
+          .map(([h,i,tt,s])=>`<a class="li" href="#/${h}"><span class="ic">${icon(i)}</span><span class="tx"><b>${tt}</b><span>${s}</span></span>${icon('chev','chev')}</a>`).join('')}
       </div>
-      <div class="section-t"><h3>صفحة عملائك</h3></div>
+      <div class="section-t"><h3>${t('r_app_more.21')}</h3></div>
       <div class="list">
-        <a class="li" href="#/join/${esc(S.business.slug)}"><span class="ic">${icon('eye')}</span><span class="tx"><b>معاينة صفحة الانضمام</b><span>ما يراه العميل بعد مسح الرمز</span></span>${icon('chev','chev')}</a>
-        <button class="li" id="qr"><span class="ic">${icon('qr')}</span><span class="tx"><b>رمز الانضمام</b><span>للطباعة أو المشاركة</span></span>${icon('chev','chev')}</button>
+        <a class="li" href="#/join/${esc(S.business.slug)}"><span class="ic">${icon('eye')}</span><span class="tx"><b>${t('r_app_more.22')}</b><span>${t('r_app_more.23')}</span></span>${icon('chev','chev')}</a>
+        <button class="li" id="qr"><span class="ic">${icon('qr')}</span><span class="tx"><b>${t('r_app_more.24')}</b><span>${t('r_app_more.25')}</span></span>${icon('chev','chev')}</button>
       </div>
       <div class="list">
-        <a class="li" href="#/privacy"><span class="ic">${icon('shield')}</span><span class="tx"><b>سياسة الخصوصية</b></span>${icon('chev','chev')}</a>
-        <a class="li" href="#/terms"><span class="ic">${icon('doc')}</span><span class="tx"><b>الشروط والأحكام</b></span>${icon('chev','chev')}</a>
-        <button class="li" id="out"><span class="ic">${icon('logout')}</span><span class="tx"><b>تسجيل الخروج</b><span>${S.cloud?'بياناتك تبقى محفوظة في حسابك':'يمسح بيانات الحساب التجريبي من هذا الجهاز'}</span></span></button>
+        <a class="li" href="#/privacy"><span class="ic">${icon('shield')}</span><span class="tx"><b>${t('r_app_more.26')}</b></span>${icon('chev','chev')}</a>
+        <a class="li" href="#/terms"><span class="ic">${icon('doc')}</span><span class="tx"><b>${t('r_app_more.27')}</b></span>${icon('chev','chev')}</a>
+        <button class="li" id="out"><span class="ic">${icon('logout')}</span><span class="tx"><b>${t('r_app_more.28')}</b><span>${S.cloud?t('r_app_more.18'):t('r_app_more.19')}</span></span></button>
       </div>
     </div></div>`,
   mount(root){
     $('#qr',root).onclick=showJoinQR;
-    $('#out',root).onclick=()=>openSheet('تسجيل الخروج؟',`<p class="muted">${S.cloud?'سيتم تسجيل خروجك، وبياناتك محفوظة في حسابك.':'ستُمسح بيانات الحساب التجريبي من هذا الجهاز.'}</p>`,
-      '<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="yes">خروج</button>',
-      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); try{ await SB.auth.signOut(); }catch(e){} } localStorage.removeItem(STORE_KEY); S=freshState(); closeSheet(); go('#/'); }; });
+    $('#out',root).onclick=()=>openSheet(t('r_app_more.29'),`<p class="muted">${S.cloud?t('r_app_more.30'):t('r_app_more.31')}</p>`,
+      t('r_app_more.32'),
+      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); try{ await SB.auth.signOut(); }catch(e){} } clearDeviceData(); S=freshState(); closeSheet(); go('#/'); }; });
   }}));
 
 /* ---------- App: Program ---------- */
 route('app/program',()=>{
   const p=S.program, locked=p.status==='active';
-  const rt=(id,t,ex)=>`<button type="button" class="choice ${p.rewardType===id?'on':''}" data-rt="${id}"><span class="check">${icon('check')}</span><span class="t">${t}</span><span class="d">${ex}</span></button>`;
+  const rt=(id,tt,ex)=>`<button type="button" class="choice ${p.rewardType===id?'on':''}" data-rt="${id}"><span class="check">${icon('check')}</span><span class="t">${tt}</span><span class="d">${ex}</span></button>`;
   return {html:`<div class="view">
-    ${topbar('إعداد البرنامج',{back:'#/app/more',actions:`<span class="pill ${locked?'ok':'warn'}"><span class="dot"></span>${locked?'فعّال':'مسودة'}</span>`})}
+    ${topbar(t('r_app_program.1'),{back:'#/app/more',actions:`<span class="pill ${locked?'ok':'warn'}"><span class="dot"></span>${locked?t('r_app_program.2'):t('r_app_program.3')}</span>`})}
     <div class="body with-bar">
       ${passHTML({qr:false,mini:false})}
-      <a class="li card flat" href="#/app/designer" style="border-radius:var(--r-md)"><span class="ic">${icon('palette')}</span><span class="tx"><b>صمّم البطاقة</b><span>الألوان والشعار وأيقونة الختم</span></span>${icon('chev','chev')}</a>
+      <a class="li card flat" href="#/app/designer" style="border-radius:var(--r-md)"><span class="ic">${icon('palette')}</span><span class="tx"><b>${t('r_app_program.22')}</b><span>${t('r_app_program.23')}</span></span>${icon('chev','chev')}</a>
 
       <div class="card stack">
-        <div><span class="eyebrow">01</span><h3 class="h-md">نوع البرنامج</h3><p class="small muted">اختر بعناية — لا يمكن تغيير النوع بعد التفعيل.</p></div>
-        <div ${locked?'style="opacity:.55;pointer-events:none"':''}>${seg('ptype',[['stamps','أختام'],['points','نقاط']],p.type)}</div>
+        <div><span class="eyebrow">01</span><h3 class="h-md">${t('r_app_program.24')}</h3><p class="small muted">${t('r_app_program.25')}</p></div>
+        <div ${locked?'style="opacity:.55;pointer-events:none"':''}>${seg('ptype',[['stamps',t('r_app_program.4')],['points',t('r_app_program.5')]],p.type)}</div>
       </div>
 
       <div class="card stack">
-        <div><span class="eyebrow">02</span><h3 class="h-md">قاعدة الكسب</h3></div>
-        <div class="field"><span class="label" id="reqLabel">${p.type==='points'?'النقاط المطلوبة للمكافأة':'الأختام المطلوبة'}</span>
+        <div><span class="eyebrow">02</span><h3 class="h-md">${t('r_app_program.26')}</h3></div>
+        <div class="field"><span class="label" id="reqLabel">${p.type==='points'?t('r_app_program.6'):t('r_app_program.7')}</span>
           <div class="stepper"><button type="button" id="dec">−</button><output id="req">${p.required}</output><button type="button" id="inc">+</button></div></div>
-        <div class="field" id="ppu" ${p.type==='points'?'':'hidden'}><label>كل كم ${S.business.currency} = نقطة واحدة؟</label><input class="input ltr" style="text-align:left" type="number" min="1" id="ppuIn" value="${p.pointsPerUnit}"></div>
-        <span class="label">مكافأة الاكتمال</span>
-        <div class="stack-sm" id="rts">${rt('free_item','صنف مجاني','مثل مشروب أو حلاقة مجانية')}${rt('percent','خصم بالنسبة','مثل 20% من الفاتورة')}${rt('fixed','خصم بمبلغ',`مثل 5,000 ${S.business.currency}`)}</div>
-        <div class="field" id="rv" ${p.rewardType==='free_item'?'hidden':''}><label id="rvl">${p.rewardType==='percent'?'نسبة الخصم (%)':'مبلغ الخصم ('+S.business.currency+')'}</label><input class="input ltr" style="text-align:left" type="number" min="1" id="rvIn" value="${esc(p.rewardValue)}"></div>
-        <div class="field"><div class="row-between"><label>اسم المكافأة</label>${counterOf(p.rewardName,32)}</div><input class="input" id="rname" data-max="32" maxlength="32" value="${esc(p.rewardName)}"><span class="hint">يظهر على البطاقة وفي الإشعار.</span></div>
+        <div class="field" id="ppu" ${p.type==='points'?'':'hidden'}><label>${t('r_app_program.27',{p0:S.business.currency})}</label><input class="input ltr" style="text-align:left" type="number" min="1" id="ppuIn" value="${p.pointsPerUnit}"></div>
+        <span class="label">${t('r_app_program.28')}</span>
+        <div class="stack-sm" id="rts">${rt('free_item',t('r_app_program.8'),t('r_app_program.9'))}${rt('percent',t('r_app_program.10'),t('r_app_program.11'))}${rt('fixed',t('r_app_program.12'),`${t('r_app_program.13')} 5,000 ${S.business.currency}`)}</div>
+        <div class="field" id="rv" ${p.rewardType==='free_item'?'hidden':''}><label id="rvl">${p.rewardType==='percent'?t('r_app_program.14'):t('r_app_program.15')+S.business.currency+')'}</label><input class="input ltr" style="text-align:left" type="number" min="1" id="rvIn" value="${esc(p.rewardValue)}"></div>
+        <div class="field"><div class="row-between"><label>${t('r_app_program.29')}</label>${counterOf(p.rewardName,32)}</div><input class="input" id="rname" data-max="32" maxlength="32" value="${esc(p.rewardName)}"><span class="hint">${t('r_app_program.30')}</span></div>
       </div>
 
       <div class="card stack">
-        <div><span class="eyebrow">03</span><h3 class="h-md">السياسات</h3></div>
-        <div class="field"><span class="label">هل تنتهي الأختام التي جمعها العميل؟</span><span class="hint">مثال: لدى العميل 5 من 8 أختام وانقطع فترة.</span>
-          ${seg('exp',[['never','لا، تبقى دائماً'],['days','بعد مدة']],p.stampsExpire)}
-          <div class="row" id="expD" ${p.stampsExpire==='days'?'':'hidden'}><input class="input ltr" style="text-align:left;width:110px" type="number" min="1" id="expIn" value="${p.stampsExpireDays}"><span class="muted">يوم من آخر زيارة</span></div></div>
-        <div class="field"><span class="label">كم يملك العميل من الوقت لاستخدام مكافأته؟</span>
-          ${seg('val',[['always','بلا حد'],['limited','لمدة محددة']],p.rewardValidity)}
-          <div class="row" id="valD" ${p.rewardValidity==='limited'?'':'hidden'}><input class="input ltr" style="text-align:left;width:110px" type="number" min="1" id="valIn" value="${p.rewardDays}"><span class="muted">يوم</span></div></div>
+        <div><span class="eyebrow">03</span><h3 class="h-md">${t('r_app_program.31')}</h3></div>
+        <div class="field"><span class="label">${t('r_app_program.32')}</span><span class="hint">${t('r_app_program.33')}</span>
+          ${seg('exp',[['never',t('r_app_program.16')],['days',t('r_app_program.17')]],p.stampsExpire)}
+          <div class="row" id="expD" ${p.stampsExpire==='days'?'':'hidden'}><input class="input ltr" style="text-align:left;width:110px" type="number" min="1" id="expIn" value="${p.stampsExpireDays}"><span class="muted">${t('r_app_program.34')}</span></div></div>
+        <div class="field"><span class="label">${t('r_app_program.35')}</span>
+          ${seg('val',[['always',t('r_app_program.18')],['limited',t('r_app_program.19')]],p.rewardValidity)}
+          <div class="row" id="valD" ${p.rewardValidity==='limited'?'':'hidden'}><input class="input ltr" style="text-align:left;width:110px" type="number" min="1" id="valIn" value="${p.rewardDays}"><span class="muted">${t('r_app_program.36')}</span></div></div>
       </div>
     </div>
-    <div class="actionbar"><button class="btn btn-ghost" id="draft">حفظ المسودة</button><button class="btn btn-primary" id="act">${locked?'حفظ التعديلات':'تفعيل البرنامج'}</button></div></div>`,
+    <div class="actionbar"><button class="btn btn-ghost" id="draft">${t('r_app_program.37')}</button><button class="btn btn-primary" id="act">${locked?t('r_app_program.20'):t('r_app_program.21')}</button></div></div>`,
   mount(root){
     bindCounters(root);
     const refreshPass=()=>{ const el=$('.pass',root); el.outerHTML=passHTML({qr:false}); };
-    bindSeg(root,'ptype',v=>{ p.type=v; p.required=v==='points'?100:8; $('#req',root).textContent=p.required; $('#ppu',root).hidden=v!=='points'; $('#reqLabel',root).textContent=v==='points'?'النقاط المطلوبة للمكافأة':'الأختام المطلوبة'; refreshPass(); });
+    bindSeg(root,'ptype',v=>{ p.type=v; p.required=v==='points'?100:8; $('#req',root).textContent=p.required; $('#ppu',root).hidden=v!=='points'; $('#reqLabel',root).textContent=v==='points'?t('r_app_program.6'):t('r_app_program.7'); refreshPass(); });
     const step=d=>{ const inc=p.type==='points'?10:1; p.required=Math.max(1,Math.min(p.type==='points'?10000:20,p.required+d*inc)); $('#req',root).textContent=p.required; refreshPass(); };
     $('#inc',root).onclick=()=>step(1); $('#dec',root).onclick=()=>step(-1);
     $('#rts',root).onclick=e=>{ const b=e.target.closest('[data-rt]'); if(!b) return; $$('[data-rt]',root).forEach(x=>x.classList.toggle('on',x===b)); p.rewardType=b.dataset.rt;
-      $('#rv',root).hidden=p.rewardType==='free_item'; $('#rvl',root).textContent=p.rewardType==='percent'?'نسبة الخصم (%)':'مبلغ الخصم ('+S.business.currency+')'; };
-    $('#rvIn',root).oninput=e=>{ p.rewardValue=e.target.value; if(p.rewardType==='percent'&&e.target.value){ $('#rname',root).value=`خصم ${e.target.value}%`; p.rewardName=$('#rname',root).value; bindCounters(root);} };
+      $('#rv',root).hidden=p.rewardType==='free_item'; $('#rvl',root).textContent=p.rewardType==='percent'?t('r_app_program.14'):t('r_app_program.15')+S.business.currency+')'; };
+    $('#rvIn',root).oninput=e=>{ p.rewardValue=e.target.value; if(p.rewardType==='percent'&&e.target.value){ $('#rname',root).value=`${t('r_app_program.38')} ${e.target.value}%`; p.rewardName=$('#rname',root).value; bindCounters(root);} };
     $('#rname',root).oninput=e=>p.rewardName=e.target.value;
     $('#ppuIn',root).oninput=e=>p.pointsPerUnit=Math.max(1,+e.target.value||1);
     bindSeg(root,'exp',v=>{p.stampsExpire=v;$('#expD',root).hidden=v!=='days';});
     bindSeg(root,'val',v=>{p.rewardValidity=v;$('#valD',root).hidden=v!=='limited';});
     $('#expIn',root).oninput=e=>p.stampsExpireDays=+e.target.value;
     $('#valIn',root).oninput=e=>p.rewardDays=+e.target.value;
-    $('#draft',root).onclick=()=>{ save(); toast('تم حفظ المسودة'); };
-    $('#act',root).onclick=()=>{ if(!p.rewardName.trim()) return toast('اكتب اسم المكافأة'); p.status='active'; save(); toast('البرنامج فعّال الآن ✅'); go('#/app/home'); };
+    $('#draft',root).onclick=()=>{ save(); toast(t('r_app_program.39')); };
+    $('#act',root).onclick=()=>{ if(!p.rewardName.trim()) return toast(t('r_app_program.40')); p.status='active'; save(); walletClassSync(); toast(t('r_app_program.41')); go('#/app/home'); };
   }};
 });
 
@@ -1048,29 +1104,29 @@ route('app/program',()=>{
 route('app/designer',()=>{
   const d=S.design; const hist=[JSON.stringify(d)]; let hi=0; let tab='shape';
   return {html:`<div class="view">
-    ${topbar('مصمم البطاقة',{back:'#/app/more',actions:`<button class="icon-btn" id="undo" aria-label="تراجع">${icon('undo')}</button><button class="icon-btn" id="redo" aria-label="إعادة">${icon('redo')}</button>`})}
+    ${topbar(t('r_app_designer.1'),{back:'#/app/more',actions:`<button class="icon-btn" id="undo" aria-label="${t('r_app_designer.2')}">${icon('undo')}</button><button class="icon-btn" id="redo" aria-label="${t('r_app_designer.3')}">${icon('redo')}</button>`})}
     <div class="body with-bar" style="padding-top:0">
       <div class="preview-dock"><div id="pv"></div></div>
-      ${seg('tab',[['shape','الشكل'],['colors','الألوان'],['icon','الختم'],['brand','الهوية']],'shape')}
+      ${seg('tab',[['shape',t('r_app_designer.4')],['colors',t('r_app_designer.5')],['icon',t('r_app_designer.6')],['brand',t('r_app_designer.7')]],'shape')}
       <div id="panel"></div>
-      <div class="promo"><span style="font-size:24px">🎨</span><div style="flex:1"><b>خدمة تصميم البطاقة</b><span>خلّ مصممينا يصممون بطاقتك باحتراف.</span></div><a class="btn btn-sm" href="mailto:${CONFIG.supportEmail}?subject=${encodeURIComponent('طلب تصميم بطاقة')}">اطلب</a></div>
+      <div class="promo"><span style="font-size:24px">🎨</span><div style="flex:1"><b>${t('r_app_designer.9')}</b><span>${t('r_app_designer.10')}</span></div><a class="btn btn-sm" href="mailto:${CONFIG.supportEmail}?subject=${encodeURIComponent(t('r_app_designer.8'))}">${t('r_app_designer.11')}</a></div>
     </div>
-    <div class="actionbar"><button class="btn btn-ghost" id="draft">حفظ المسودة</button><button class="btn btn-primary" id="pub">${icon('check')} نشر التصميم</button></div></div>`,
+    <div class="actionbar"><button class="btn btn-ghost" id="draft">${t('r_app_designer.12')}</button><button class="btn btn-primary" id="pub">${icon('check')} ${t('r_app_designer.13')}</button></div></div>`,
   mount(root){
     const pv=()=>$('#pv',root).innerHTML=passHTML({qr:false});
     const commit=()=>{ const s=JSON.stringify(d); if(s!==hist[hi]){ hist.splice(hi+1); hist.push(s); hi=hist.length-1; } d.published=false; save(); pv(); };
     const panels={
       shape:()=>`<div class="shape-grid">${SHAPES.map(s=>`<button class="choice ${d.shape===s.id?'on':''}" data-shape="${s.id}"><span class="t" style="font-size:13px">${s.label}</span>${passHTML({qr:false,mini:true,shape:s.id,p:{...S.program,type:'stamps',required:8},count:4})}</button>`).join('')}</div>
-        ${S.program.type==='points'?'<p class="hint small muted">برنامج النقاط يعرض الرصيد كرقم كبير مع شريط تقدم.</p>':''}`,
-      colors:()=>`<div class="field"><span class="label">لوحات جاهزة</span><div class="palettes">${PALETTES.map((p,i)=>`<button data-pal="${i}" class="${p.bg===d.bg&&p.fg===d.fg?'on':''}"><i style="background:${p.bg}"></i><i style="background:${p.accent}"></i><i style="background:${p.fg}"></i></button>`).join('')}</div></div>
-        ${[['bg','الخلفية','لون البطاقة الأساسي'],['fg','النص','لون الكتابة على البطاقة'],['accent','اللون البارز','الأختام المكتملة والشريط']].map(([k,t,s])=>`<div class="color-row"><label class="swatch" style="background:${d[k]}"><input type="color" data-c="${k}" value="${d[k]}"></label><span class="tx"><b>${t}</b><span>${s}</span></span><input class="input hex ltr" data-hex="${k}" value="${d[k].toUpperCase()}" maxlength="7"></div>`).join('')}
+        ${S.program.type==='points'?t('r_app_designer.14'):''}`,
+      colors:()=>`<div class="field"><span class="label">${t('r_app_designer.21')}</span><div class="palettes">${PALETTES.map((p,i)=>`<button data-pal="${i}" class="${p.bg===d.bg&&p.fg===d.fg?'on':''}"><i style="background:${p.bg}"></i><i style="background:${p.accent}"></i><i style="background:${p.fg}"></i></button>`).join('')}</div></div>
+        ${[['bg',t('r_app_designer.15'),t('r_app_designer.16')],['fg',t('r_app_designer.17'),t('r_app_designer.18')],['accent',t('r_app_designer.19'),t('r_app_designer.20')]].map(([k,tt,s])=>`<div class="color-row"><label class="swatch" style="background:${d[k]}"><input type="color" data-c="${k}" value="${d[k]}"></label><span class="tx"><b>${tt}</b><span>${s}</span></span><input class="input hex ltr" data-hex="${k}" value="${d[k].toUpperCase()}" maxlength="7"></div>`).join('')}
         <p class="tiny muted">${contrastNote(d.bg,d.fg)}</p>`,
       icon:()=>`<div class="emoji-grid">${EMOJIS.map(e=>`<button data-e="${e}" class="${d.emoji===e?'on':''}">${e}</button>`).join('')}</div>
-        <div class="field"><label>أو اكتب أي إيموجي</label><input class="input" id="customE" maxlength="4" placeholder="🙂" style="font-size:22px;width:90px;text-align:center"></div>`,
-      brand:()=>`<label class="upload"><input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" id="logo"><span class="ic" style="width:46px;height:46px;border-radius:14px;background:var(--glass-2);display:grid;place-items:center;overflow:hidden">${d.logo?`<img src="${d.logo}" alt="" style="width:100%;height:100%;object-fit:cover">`:icon('plus')}</span>
-          <span class="tx"><b style="color:var(--ice-hi);display:block">الشعار</b><span class="small muted">PNG أو JPG مربع، 512×512 مثالي</span></span></label>
-        ${d.logo?`<button class="btn btn-ghost btn-sm" id="rmLogo">${icon('trash')} إزالة الشعار</button>`:''}
-        <div class="field"><label>اسم النشاط على البطاقة</label><input class="input" id="bname" maxlength="30" value="${esc(S.business.name)}"></div>`,
+        <div class="field"><label>${t('r_app_designer.22')}</label><input class="input" id="customE" maxlength="4" placeholder="🙂" style="font-size:22px;width:90px;text-align:center"></div>`,
+      brand:()=>`<label class="upload"><input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" id="logo"><span class="ic" style="width:46px;height:46px;border-radius:14px;background:var(--glass-2);display:grid;place-items:center;overflow:hidden">${(d.logo&&(safeLogo(d.logo)||/^data:image\//.test(d.logo)))?`<img src="${esc(d.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`:icon("plus")}</span>
+          <span class="tx"><b style="color:var(--ice-hi);display:block">${t('r_app_designer.24')}</b><span class="small muted">PNG ${t('r_app_designer.25')}</span></span></label>
+        ${d.logo?`<button class="btn btn-ghost btn-sm" id="rmLogo">${icon('trash')} ${t('r_app_designer.23')}</button>`:''}
+        <div class="field"><label>${t('r_app_designer.26')}</label><input class="input" id="bname" maxlength="30" value="${esc(S.business.name)}"></div>`,
     };
     const drawPanel=()=>{ $('#panel',root).innerHTML=panels[tab](); wirePanel(); };
     const wirePanel=()=>{
@@ -1084,7 +1140,7 @@ route('app/designer',()=>{
       };
       $$('[data-c]',P).forEach(i=>i.oninput=e=>{ d[i.dataset.c]=e.target.value; i.parentElement.style.background=e.target.value; $(`[data-hex="${i.dataset.c}"]`,P).value=e.target.value.toUpperCase(); pv(); });
       $$('[data-c]',P).forEach(i=>i.onchange=()=>{ commit(); drawPanel(); });
-      $$('[data-hex]',P).forEach(i=>i.onchange=e=>{ const v=e.target.value.trim(); if(/^#[0-9a-f]{6}$/i.test(v)){ d[i.dataset.hex]=v; commit(); drawPanel(); } else { toast('صيغة اللون: ‎#RRGGBB'); e.target.value=d[i.dataset.hex]; } });
+      $$('[data-hex]',P).forEach(i=>i.onchange=e=>{ const v=e.target.value.trim(); if(/^#[0-9a-f]{6}$/i.test(v)){ d[i.dataset.hex]=v; commit(); drawPanel(); } else { toast(t('r_app_designer.27')); e.target.value=d[i.dataset.hex]; } });
       $('#customE',P)&&($('#customE',P).oninput=e=>{ const v=e.target.value.trim(); if(v){ d.emoji=[...v][0]; commit(); } });
       $('#bname',P)&&($('#bname',P).oninput=e=>{ S.business.name=e.target.value; save(); pv(); });
       $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; resizeImage(f,256).then(async url=>{
@@ -1097,8 +1153,8 @@ route('app/designer',()=>{
     const restore=()=>{ Object.assign(d,JSON.parse(hist[hi])); save(); pv(); drawPanel(); };
     $('#undo',root).onclick=()=>{ if(hi>0){hi--;restore();} };
     $('#redo',root).onclick=()=>{ if(hi<hist.length-1){hi++;restore();} };
-    $('#draft',root).onclick=()=>{ save(); toast('تم حفظ المسودة'); };
-    $('#pub',root).onclick=()=>{ d.published=true; save(); toast('تم نشر التصميم ✅'); };
+    $('#draft',root).onclick=()=>{ save(); toast(t('r_app_designer.28')); };
+    $('#pub',root).onclick=()=>{ d.published=true; save(); walletClassSync(); toast(t('r_app_designer.29')); };
     pv(); drawPanel();
   }};
 });
@@ -1108,26 +1164,26 @@ function resizeImage(file,size){
 }
 function contrastNote(a,b){
   const L=h=>{ const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4); return .2126*c[0]+.7152*c[1]+.0722*c[2]; };
-  try{ const r=(Math.max(L(a),L(b))+.05)/(Math.min(L(a),L(b))+.05); return r>=4.5?`✓ التباين ممتاز (${r.toFixed(1)}:1) — النص واضح.`:`⚠︎ التباين ضعيف (${r.toFixed(1)}:1) — قد يصعب قراءة النص.`; }catch(e){ return ''; }
+  try{ const r=(Math.max(L(a),L(b))+.05)/(Math.min(L(a),L(b))+.05); return r>=4.5?`✓ ${t('contrastNote.1',{p0:r.toFixed(1)})}`:`⚠︎ ${t('contrastNote.2',{p0:r.toFixed(1)})}`; }catch(e){ return ''; }
 }
 
 /* ---------- App: Branches ---------- */
 route('app/branches',()=>({html:`<div class="view">
-    ${topbar('الفروع',{back:'#/app/more',actions:`<button class="btn btn-primary btn-sm" id="add">${icon('plus')} فرع</button>`})}
+    ${topbar(t('r_app_branches.1'),{back:'#/app/more',actions:`<button class="btn btn-primary btn-sm" id="add">${icon('plus')} ${t('r_app_branches.2')}</button>`})}
     <div class="body"><div class="stats3" id="stats"></div><div id="list" class="stack"></div></div></div>`,
   mount(root){
     const draw=()=>{
       const act=S.branches.filter(b=>b.active).length;
-      $('#stats',root).innerHTML=`<div class="kpi"><span class="l" style="justify-content:center">${icon('store')} الفروع</span><div class="v">${fmt(S.branches.length)}</div></div>
-        <div class="kpi"><span class="l" style="justify-content:center">${icon('check')} نشطة</span><div class="v">${fmt(act)}</div></div>
-        <div class="kpi"><span class="l" style="justify-content:center">${icon('bell')} إشعار قرب</span><div class="v">${fmt(S.branches.filter(b=>b.active&&b.nearby).length)}</div></div>`;
+      $('#stats',root).innerHTML=`<div class="kpi"><span class="l" style="justify-content:center">${icon('store')} ${t('r_app_branches.1')}</span><div class="v">${fmt(S.branches.length)}</div></div>
+        <div class="kpi"><span class="l" style="justify-content:center">${icon('check')} ${t('r_app_branches.3')}</span><div class="v">${fmt(act)}</div></div>
+        <div class="kpi"><span class="l" style="justify-content:center">${icon('bell')} ${t('r_app_branches.4')}</span><div class="v">${fmt(S.branches.filter(b=>b.active&&b.nearby).length)}</div></div>`;
       $('#list',root).innerHTML=S.branches.length?S.branches.map(b=>`<div class="card stack">
-          <div class="row between"><div><b style="color:var(--ice-hi);font-size:16px">${esc(b.name)}</b><div class="small muted">${esc(b.address||'بدون عنوان')}</div></div><span class="pill ${b.active?'ok':''}"><span class="dot"></span>${b.active?'نشط':'معطّل'}</span></div>
-          ${b.msg?`<div class="notif" style="animation:none"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">📍</div><div class="nt"><b>إشعار القرب <em>${esc(S.business.name)}</em></b>${esc(b.msg)}</div></div>`:''}
-          <div class="row between"><div><b style="color:var(--ice-hi);font-size:14px">تذكير العملاء القريبين</b><div class="tiny muted">${b.lat==null?'أضف إحداثيات الفرع لتفعيله. ':''}تظهر بطاقتهم على شاشة القفل عند اقترابهم؛ المسافة تحددها Google.</div></div><button class="switch ${b.nearby?'on':''}" data-nb="${b.id}" aria-label="تذكير القرب"></button></div>
-          <div class="row"><button class="btn btn-ghost btn-sm" data-edit="${b.id}">${icon('edit')} تعديل</button><button class="btn btn-ghost btn-sm" data-tog="${b.id}">${b.active?'تعطيل':'تفعيل'}</button>${b.maps?`<a class="btn btn-ghost btn-sm" href="${esc(b.maps)}" target="_blank" rel="noopener">${icon('pin')} الخريطة</a>`:''}</div>
+          <div class="row between"><div><b style="color:var(--ice-hi);font-size:16px">${esc(b.name)}</b><div class="small muted">${esc(b.address||t('r_app_branches.5'))}</div></div><span class="pill ${b.active?'ok':''}"><span class="dot"></span>${b.active?t('r_app_branches.6'):t('r_app_branches.7')}</span></div>
+          ${b.msg?`<div class="notif" style="animation:none"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">📍</div><div class="nt"><b>${t('r_app_branches.8')} <em>${esc(S.business.name)}</em></b>${esc(b.msg)}</div></div>`:''}
+          <div class="row between"><div><b style="color:var(--ice-hi);font-size:14px">${t('r_app_branches.13')}</b><div class="tiny muted">${b.lat==null?t('r_app_branches.9'):''}${t('r_app_branches.14')} Google.</div></div><button class="switch ${b.nearby?'on':''}" data-nb="${b.id}" aria-label="${t('r_app_branches.15')}"></button></div>
+          <div class="row"><button class="btn btn-ghost btn-sm" data-edit="${b.id}">${icon('edit')} ${t('r_app_branches.16')}</button><button class="btn btn-ghost btn-sm" data-tog="${b.id}">${b.active?t('r_app_branches.10'):t('r_app_branches.11')}</button>${safeHttps(b.maps)?`<a class="btn btn-ghost btn-sm" href="${esc(safeHttps(b.maps))}" target="_blank" rel="noopener">${icon('pin')} ${t('r_app_branches.12')}</a>`:''}</div>
         </div>`).join('')
-        :`<div class="empty"><div class="ic">${icon('store')}</div><b>لا توجد فروع بعد</b><span>أضف الفرع اللي يكسب فيه العملاء أختامهم.</span><button class="btn btn-primary btn-sm" style="margin-top:8px" id="add2">${icon('plus')} إضافة فرع</button></div>`;
+        :`<div class="empty"><div class="ic">${icon('store')}</div><b>${t('r_app_branches.17')}</b><span>${t('r_app_branches.18')}</span><button class="btn btn-primary btn-sm" style="margin-top:8px" id="add2">${icon('plus')} ${t('r_app_branches.19')}</button></div>`;
       $('#add2',root)&&($('#add2',root).onclick=()=>branchSheet(null,draw));
     };
     root.addEventListener('click',e=>{
@@ -1142,51 +1198,51 @@ route('app/branches',()=>({html:`<div class="view">
   }}));
 function branchSheet(b,after){
   const isNew=!b; b=b||{name:'',msg:'',address:'',maps:'',phone:'',cc:S.business.country,active:true,nearby:false,lat:null,lng:null};
-  openSheet(isNew?'فرع جديد':'تعديل الفرع',`
+  openSheet(isNew?t('branchSheet.1'):t('branchSheet.2'),`
     <form id="bf" class="stack">
-      <div class="field"><div class="row-between"><label>اسم الفرع</label>${counterOf(b.name,60)}</div><input class="input" name="name" required data-max="60" maxlength="60" value="${esc(b.name)}" placeholder="مثال: فرع المنصور"></div>
-      <div class="field"><div class="row-between"><label>رسالة عند المرور بالفرع</label>${counterOf(b.msg,60)}</div><input class="input" name="msg" data-max="60" maxlength="60" value="${esc(b.msg)}" placeholder="مثال: قريب منّا؟ مرّنا ولك خصم 10% 🎁"><span class="hint">للمعاينة فقط: في Google Wallet تعرض Google إشعار القرب بنصها الخاص، ولا يمكن تخصيص النص.</span></div>
-      <div class="field"><span class="label">هكذا يراها عميلك</span><div class="notif" style="animation:none;border-radius:16px"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">${esc(bizInitial())}</div><div class="nt"><b>${esc(S.business.name)} <em>الآن</em></b><span id="mpv">${esc(b.msg||'رسالتك هنا')}</span></div></div></div>
-      <div class="field"><label>العنوان</label><input class="input" name="address" value="${esc(b.address)}" placeholder="المنطقة، الشارع، أقرب نقطة دالة"></div>
-      <div class="field"><label>رابط الموقع في خرائط جوجل <span class="muted">(اختياري)</span></label><input class="input ltr" style="text-align:left" name="maps" type="url" value="${esc(b.maps)}" placeholder="https://maps.google.com/..."><span class="hint">الصق رابطاً كاملاً وسنقرأ الإحداثيات منه. الروابط المختصرة (goo.gl) لا تُقرأ.</span></div>
-      <div class="field"><span class="label">إحداثيات الفرع <span class="muted">(مطلوبة لإشعار القرب)</span></span>
-        <div class="grid-2"><input class="input ltr" style="text-align:left" name="lat" inputmode="decimal" placeholder="خط العرض 33.3152" value="${b.lat??''}"><input class="input ltr" style="text-align:left" name="lng" inputmode="decimal" placeholder="خط الطول 44.3661" value="${b.lng??''}"></div>
-        <button type="button" class="btn btn-ghost btn-sm" id="here" style="align-self:flex-start">${icon('pin')} استخدم موقعي الحالي</button></div>
-      <div class="field"><label>هاتف الفرع <span class="muted">(اختياري)</span></label><div class="phone-row">${countrySelect('cc',b.cc,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" value="${esc(b.phone)}"></div></div>
+      <div class="field"><div class="row-between"><label>${t('branchSheet.4')}</label>${counterOf(b.name,60)}</div><input class="input" name="name" required data-max="60" maxlength="60" value="${esc(b.name)}" placeholder="${t('branchSheet.5')}"></div>
+      <div class="field"><div class="row-between"><label>${t('branchSheet.6')}</label>${counterOf(b.msg,60)}</div><input class="input" name="msg" data-max="60" maxlength="60" value="${esc(b.msg)}" placeholder="${t('branchSheet.7')} 10% 🎁"><span class="hint">${t('branchSheet.8')}</span></div>
+      <div class="field"><span class="label">${t('branchSheet.9')}</span><div class="notif" style="animation:none;border-radius:16px"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">${esc(bizInitial())}</div><div class="nt"><b>${esc(S.business.name)} <em>${t('branchSheet.10')}</em></b><span id="mpv">${esc(b.msg||t('branchSheet.3'))}</span></div></div></div>
+      <div class="field"><label>${t('branchSheet.11')}</label><input class="input" name="address" value="${esc(b.address)}" placeholder="${t('branchSheet.12')}"></div>
+      <div class="field"><label>${t('branchSheet.13')} <span class="muted">${t('branchSheet.14')}</span></label><input class="input ltr" style="text-align:left" name="maps" type="url" value="${esc(b.maps)}" placeholder="https://maps.google.com/..."><span class="hint">${t('branchSheet.15')}</span></div>
+      <div class="field"><span class="label">${t('branchSheet.16')} <span class="muted">${t('branchSheet.17')}</span></span>
+        <div class="grid-2"><input class="input ltr" style="text-align:left" name="lat" inputmode="decimal" placeholder="${t('branchSheet.18')} 33.3152" value="${b.lat??''}"><input class="input ltr" style="text-align:left" name="lng" inputmode="decimal" placeholder="${t('branchSheet.19')} 44.3661" value="${b.lng??''}"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="here" style="align-self:flex-start">${icon('pin')} ${t('branchSheet.20')}</button></div>
+      <div class="field"><label>${t('branchSheet.21')} <span class="muted">${t('branchSheet.14')}</span></label><div class="phone-row">${countrySelect('cc',b.cc,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" value="${esc(b.phone)}"></div></div>
     </form>`,
-    `<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="save">حفظ الفرع</button>`,
+    `<button class="btn btn-ghost" data-close-sheet>${t('branchSheet.22')}</button><button class="btn btn-primary" id="save">${t('branchSheet.23')}</button>`,
     sh=>{
       bindCounters(sh);
-      $('[name=msg]',sh).oninput=e=>$('#mpv',sh).textContent=e.target.value||'رسالتك هنا';
+      $('[name=msg]',sh).oninput=e=>$('#mpv',sh).textContent=e.target.value||t('branchSheet.3');
       const setLL=(la,ln)=>{ $('[name=lat]',sh).value=la.toFixed(6); $('[name=lng]',sh).value=ln.toFixed(6); };
       $('[name=maps]',sh).oninput=e=>{ const u=e.target.value, m=u.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||u.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||u.match(/[?&](?:q|ll|query)=(-?\d+\.\d+),(-?\d+\.\d+)/); if(m) setLL(+m[1],+m[2]); };
-      $('#here',sh).onclick=()=>{ if(!navigator.geolocation) return toast('المتصفح لا يدعم تحديد الموقع');
-        navigator.geolocation.getCurrentPosition(p=>{ setLL(p.coords.latitude,p.coords.longitude); toast('تم تحديد موقعك'); },()=>toast('لم يُسمح بتحديد الموقع'),{enableHighAccuracy:true,timeout:10000}); };
+      $('#here',sh).onclick=()=>{ if(!navigator.geolocation) return toast(t('branchSheet.24'));
+        navigator.geolocation.getCurrentPosition(p=>{ setLL(p.coords.latitude,p.coords.longitude); toast(t('branchSheet.25')); },()=>toast(t('branchSheet.26')),{enableHighAccuracy:true,timeout:10000}); };
       $('#save',sh).onclick=()=>{ const f=$('#bf',sh); if(!f.reportValidity()) return; const fd=Object.fromEntries(new FormData(f));
         const la=fd.lat===''?null:Number(fd.lat), ln=fd.lng===''?null:Number(fd.lng);
-        if((la!==null&&!(la>=-90&&la<=90))||(ln!==null&&!(ln>=-180&&ln<=180))||((la===null)!==(ln===null))) return toast('الإحداثيات غير صحيحة');
-        Object.assign(b,fd,{lat:la,lng:ln}); if(isNew){ b.id=uid(); b.nearby=la!==null; S.branches.push(b); } save(); closeSheet(); toast('تم حفظ الفرع'); after&&after(); };
+        if((la!==null&&!(la>=-90&&la<=90))||(ln!==null&&!(ln>=-180&&ln<=180))||((la===null)!==(ln===null))) return toast(t('branchSheet.27'));
+        Object.assign(b,fd,{lat:la,lng:ln}); if(isNew){ b.id=uid(); b.nearby=la!==null; S.branches.push(b); } save(); closeSheet(); toast(t('branchSheet.28')); after&&after(); };
     });
 }
 
 /* ---------- App: Team ---------- */
 route('app/team',()=>({html:`<div class="view">
-    ${topbar('فريق العمل',{back:'#/app/more',actions:`<button class="btn btn-primary btn-sm" id="add">${icon('plus')} موظف</button>`})}
-    <div class="body"><p class="small muted">أضف الموظفين اللي يخدمون عملاءك، حدّد صلاحياتهم، وأوقف الوصول فور مغادرة أي موظف.</p><div id="list"></div></div></div>`,
+    ${topbar(t('r_app_team.1'),{back:'#/app/more',actions:`<button class="btn btn-primary btn-sm" id="add">${icon('plus')} ${t('r_app_team.2')}</button>`})}
+    <div class="body"><p class="small muted">${t('r_app_team.3')}</p><div id="list"></div></div></div>`,
   mount(root){
-    const roles={cashier:'كاشير',manager:'مدير فرع'};
-    const draw=()=>{ $('#list',root).innerHTML=S.team.length?`<div class="list">${S.team.map(t=>`<div class="li"><span class="avatar">${esc(t.name[0]||'?')}</span><span class="tx"><b>${esc(t.name)}</b><span>${roles[t.role]} · ${esc(S.branches.find(b=>b.id===t.branch)?.name||'كل الفروع')}</span></span><button class="btn btn-ghost btn-sm" data-t="${t.id}">${t.active?'إيقاف':'تفعيل'}</button></div>`).join('')}</div>`
-      :`<div class="empty"><div class="ic">${icon('team')}</div><b>لا يوجد أعضاء في الفريق بعد</b><span>أضف موظف كاشير ليخدم العملاء عند نقطة البيع.</span></div>`; };
-    root.addEventListener('click',e=>{ const b=e.target.closest('[data-t]'); if(b){ const t=S.team.find(x=>x.id===b.dataset.t); t.active=!t.active; save(); draw(); toast(t.active?'تم تفعيل الوصول':'تم إيقاف الوصول'); } });
-    $('#add',root).onclick=()=>openSheet('إضافة موظف',`<form id="tf" class="stack">
-        <div class="field"><label>الاسم</label><input class="input" name="name" required maxlength="40"></div>
-        <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" required inputmode="tel"></div><span class="hint">نرسل له رابط الدخول لأداة الكاشير.</span></div>
-        <div class="field"><span class="label">الصلاحية</span>${seg('role',[['cashier','كاشير'],['manager','مدير فرع']],'cashier')}</div>
-        <div class="field"><label>الفرع</label><select class="select" name="branch"><option value="">كل الفروع</option>${S.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div></form>`,
-      `<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="save">إضافة</button>`,
+    const roles={cashier:t('r_app_team.4'),manager:t('r_app_team.5')};
+    const draw=()=>{ $('#list',root).innerHTML=S.team.length?`<div class="list">${S.team.map(tt=>`<div class="li"><span class="avatar">${esc(tt.name[0]||'?')}</span><span class="tx"><b>${esc(tt.name)}</b><span>${roles[tt.role]} · ${esc(S.branches.find(b=>b.id===tt.branch)?.name||t('r_app_team.6'))}</span></span><button class="btn btn-ghost btn-sm" data-t="${tt.id}">${tt.active?t('r_app_team.7'):t('r_app_team.8')}</button></div>`).join('')}</div>`
+      :`<div class="empty"><div class="ic">${icon('team')}</div><b>${t('r_app_team.9')}</b><span>${t('r_app_team.10')}</span></div>`; };
+    root.addEventListener('click',e=>{ const b=e.target.closest('[data-t]'); if(b){ const tt=S.team.find(x=>x.id===b.dataset.t); tt.active=!tt.active; save(); draw(); toast(tt.active?t('r_app_team.11'):t('r_app_team.12')); } });
+    $('#add',root).onclick=()=>openSheet(t('r_app_team.13'),`<form id="tf" class="stack">
+        <div class="field"><label>${t('r_app_team.14')}</label><input class="input" name="name" required maxlength="40"></div>
+        <div class="field"><label>${t('r_app_team.15')}</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" required inputmode="tel"></div><span class="hint">${t('r_app_team.16')}</span></div>
+        <div class="field"><span class="label">${t('r_app_team.17')}</span>${seg('role',[['cashier',t('r_app_team.4')],['manager',t('r_app_team.5')]],'cashier')}</div>
+        <div class="field"><label>${t('r_app_team.18')}</label><select class="select" name="branch"><option value="">${t('r_app_team.6')}</option>${S.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div></form>`,
+      `<button class="btn btn-ghost" data-close-sheet>${t('r_app_team.19')}</button><button class="btn btn-primary" id="save">${t('r_app_team.20')}</button>`,
       sh=>{ let role='cashier'; bindSeg(sh,'role',v=>role=v);
         $('#save',sh).onclick=()=>{ const f=$('#tf',sh); if(!f.reportValidity()) return; const fd=Object.fromEntries(new FormData(f));
-          S.team.push({id:uid('t'),...fd,role,active:true}); save(); closeSheet(); draw(); toast('تمت إضافة الموظف'); }; });
+          S.team.push({id:uid('t'),...fd,role,active:true}); save(); closeSheet(); draw(); toast(t('r_app_team.21')); }; });
     draw();
   }}));
 
@@ -1194,97 +1250,99 @@ route('app/team',()=>({html:`<div class="view">
 route('app/settings',()=>{
   const b=S.business;
   return {html:`<div class="view">
-    ${topbar('إعدادات برنامجك',{back:'#/app/more'})}
+    ${topbar(t('r_app_settings.1'),{back:'#/app/more'})}
     <div class="body with-bar">
       <div class="list">
-        <div class="li"><span class="ic">${icon('globe')}</span><span class="tx"><b>ينضم العملاء باللغة</b><span id="s1">${b.defaultLang==='ar'?'العربية':'English'}</span></span></div>
-        <div class="li"><span class="ic">${icon('clock')}</span><span class="tx"><b>تُحسب الأيام بتوقيت</b><span class="ltr" style="text-align:right" id="s2">${b.timezone}</span></span></div>
-        <div class="li"><span class="ic">${icon('coin')}</span><span class="tx"><b>الأسعار بعملة</b><span id="s3">${b.currency}</span></span></div>
+        <div class="li"><span class="ic">${icon('globe')}</span><span class="tx"><b>${t('r_app_settings.3')}</b><span id="s1">${b.defaultLang==='ar'?t('r_app_settings.2'):'English'}</span></span></div>
+        <div class="li"><span class="ic">${icon('clock')}</span><span class="tx"><b>${t('r_app_settings.4')}</b><span class="ltr align-s" id="s2">${b.timezone}</span></span></div>
+        <div class="li"><span class="ic">${icon('coin')}</span><span class="tx"><b>${t('r_app_settings.5')}</b><span id="s3">${b.currency}</span></span></div>
       </div>
       <div class="card stack">
-        <div><h3 class="h-md">اللغة</h3><p class="small muted">كيف يقرأ فريقك وعملاؤك البرنامج.</p></div>
-        <div class="field"><span class="label">اللغة الافتراضية</span>${seg('lang',[['ar','العربية'],['en','English']],b.defaultLang)}<span class="hint">يبدأ الموظفون والعملاء الجدد بها، ويمكن لأي منهم تغييرها.</span></div>
-        <div class="field"><span class="label">اللغات المتاحة للعملاء</span>
-          <div class="row between"><span>العربية</span><button class="switch ${b.langs.includes('ar')?'on':''}" data-l="ar" aria-label="العربية"></button></div>
+        <div><h3 class="h-md">${t('r_app_settings.6')}</h3><p class="small muted">${t('r_app_settings.7')}</p></div>
+        <div class="field"><span class="label">${t('r_app_settings.8')}</span>${seg('lang',[['ar',t('r_app_settings.2')],['en','English']],b.defaultLang)}<span class="hint">${t('r_app_settings.9')}</span></div>
+        <div class="field"><span class="label">${t('r_app_settings.10')}</span>
+          <div class="row between"><span>${t('r_app_settings.2')}</span><button class="switch ${b.langs.includes('ar')?'on':''}" data-l="ar" aria-label="${t('r_app_settings.2')}"></button></div>
           <div class="row between"><span>English</span><button class="switch ${b.langs.includes('en')?'on':''}" data-l="en" aria-label="English"></button></div>
-          <span class="hint">اللغة الافتراضية مفعّلة دائماً.</span></div>
+          <span class="hint">${t('r_app_settings.11')}</span></div>
       </div>
       <div class="card stack">
-        <div><h3 class="h-md">المنطقة والتوقيت</h3><p class="small muted">أين ومتى يعمل برنامجك.</p></div>
-        <div class="field"><label>الدولة</label>${countrySelect('country',b.country)}</div>
-        <div class="field"><label>المنطقة الزمنية</label><select class="select ltr" id="tz">${TIMEZONES.map(t=>`<option ${t===b.timezone?'selected':''}>${t}</option>`).join('')}</select><span class="hint">تُحسب الأيام والتقارير وتواريخ الانتهاء بهذا التوقيت.</span></div>
-        <div class="field"><label>العملة</label><select class="select ltr" id="cur">${CURRENCIES.map(c=>`<option ${c===b.currency?'selected':''}>${c}</option>`).join('')}</select></div>
+        <div><h3 class="h-md">${t('r_app_settings.12')}</h3><p class="small muted">${t('r_app_settings.13')}</p></div>
+        <div class="field"><label>${t('r_app_settings.14')}</label>${countrySelect('country',b.country)}</div>
+        <div class="field"><label>${t('r_app_settings.15')}</label><select class="select ltr" id="tz">${TIMEZONES.map(tt=>`<option ${tt===b.timezone?'selected':''}>${tt}</option>`).join('')}</select><span class="hint">${t('r_app_settings.16')}</span></div>
+        <div class="field"><label>${t('r_app_settings.17')}</label><select class="select ltr" id="cur">${CURRENCIES.map(c=>`<option ${c===b.currency?'selected':''}>${c}</option>`).join('')}</select></div>
       </div>
     </div>
-    <div class="actionbar"><span class="small muted" id="st" style="align-self:center;flex:1">كل شيء محفوظ</span><button class="btn btn-primary" id="save" disabled>حفظ التغييرات</button></div></div>`,
+    <div class="actionbar"><span class="small muted" id="st" style="align-self:center;flex:1">${t('r_app_settings.18')}</span><button class="btn btn-primary" id="save" disabled>${t('r_app_settings.19')}</button></div></div>`,
   mount(root){
     const draft=JSON.parse(JSON.stringify(b));
-    const dirty=()=>{ const d=JSON.stringify(draft)!==JSON.stringify(b); $('#save',root).disabled=!d; $('#st',root).textContent=d?'تغييرات غير محفوظة':'كل شيء محفوظ'; };
+    const dirty=()=>{ const d=JSON.stringify(draft)!==JSON.stringify(b); $('#save',root).disabled=!d; $('#st',root).textContent=d?t('r_app_settings.20'):t('r_app_settings.18'); };
     bindSeg(root,'lang',v=>{ draft.defaultLang=v; if(!draft.langs.includes(v)) draft.langs.push(v); $$('[data-l]',root).forEach(s=>s.classList.toggle('on',draft.langs.includes(s.dataset.l))); dirty(); });
-    root.addEventListener('click',e=>{ const s=e.target.closest('[data-l]'); if(!s) return; const l=s.dataset.l; if(l===draft.defaultLang) return toast('اللغة الافتراضية مفعّلة دائماً');
+    root.addEventListener('click',e=>{ const s=e.target.closest('[data-l]'); if(!s) return; const l=s.dataset.l; if(l===draft.defaultLang) return toast(t('r_app_settings.21'));
       draft.langs=draft.langs.includes(l)?draft.langs.filter(x=>x!==l):[...draft.langs,l]; s.classList.toggle('on'); dirty(); });
     $('[name=country]',root).onchange=e=>{ const c=country(e.target.value); draft.country=c.code; draft.currency=c.cur; draft.timezone=c.tz; $('#tz',root).value=c.tz; $('#cur',root).value=c.cur; dirty(); };
     $('#tz',root).onchange=e=>{draft.timezone=e.target.value;dirty();};
     $('#cur',root).onchange=e=>{draft.currency=e.target.value;dirty();};
-    $('#save',root).onclick=()=>{ Object.assign(b,draft); save(); toast('تم الحفظ'); go('#/app/settings'); };
+    $('#save',root).onclick=()=>{ Object.assign(b,draft); save(); toast(t('r_app_settings.22')); go('#/app/settings'); };
   }};
 });
 
 /* ---------- App: Subscription (payments deferred) ---------- */
 route('app/subscription',()=>({html:`<div class="view">
-    ${topbar('الاشتراك',{back:'#/app/more'})}
+    ${topbar(t('r_app_subscription.1'),{back:'#/app/more'})}
     <div class="body">
       <div class="card stack" style="text-align:center;align-items:center">
-        <span class="pill solid">الباقة الشاملة</span>
-        <h3 class="h-lg">كل شي في باقة وحدة</h3>
-        <p class="small muted">الاشتراكات المدفوعة تُفعَّل قريباً. حالياً أول ${fmt(CONFIG.freeCustomers)} عميل مجاناً.</p>
+        <span class="pill solid">${t('r_app_subscription.7')}</span>
+        <h3 class="h-lg">${t('r_app_subscription.8')}</h3>
+        <p class="small muted">${t('r_app_subscription.9',{p0:fmt(CONFIG.freeCustomers)})}</p>
         <div class="progress" style="width:100%"><i style="width:${Math.min(100,S.customers.length/CONFIG.freeCustomers*100)}%"></i></div>
-        <span class="small">${fmt(S.customers.length)} من ${fmt(CONFIG.freeCustomers)} عميل</span>
+        <span class="small">${fmt(S.customers.length)} ${t('r_app_subscription.10',{p0:fmt(CONFIG.freeCustomers)})}</span>
       </div>
-      <div class="list">${['عملاء بلا حد','بطاقة أختام أو نقاط في Google Wallet','أداة الكاشير لكل الفروع','الحملات والفئات المستهدفة','إشعار القرب لكل فرع'].map(t=>`<div class="li"><span class="ic">${icon('check')}</span><span class="tx"><b>${t}</b></span></div>`).join('')}</div>
+      <div class="list">${[t('r_app_subscription.2'),t('r_app_subscription.3'),t('r_app_subscription.4'),t('r_app_subscription.5'),t('r_app_subscription.6')].map(tt=>`<div class="li"><span class="ic">${icon('check')}</span><span class="tx"><b>${tt}</b></span></div>`).join('')}</div>
     </div></div>`}));
 
 /* ---------- Public: Customer join page ---------- */
-const loadingView = `<div class="view"><div class="body" style="justify-content:center;align-items:center"><div class="mark" style="width:56px;height:56px;font-size:30px;border-radius:18px">م</div></div></div>`;
-const unavailableView = (msg,href='#/',label='الصفحة الرئيسية') => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>تأكد من الرابط أو اسأل المحل عن رمز الانضمام.</span><a class="btn btn-primary btn-sm" href="${href}">${label}</a></div></div></div>`;
+const loadingView = () => `<div class="view"><div class="body" style="justify-content:center;align-items:center"><div class="mark" style="width:56px;height:56px;font-size:30px;border-radius:18px">${t('loadingView.1')}</div></div></div>`;
+const unavailableView = (msg,href='#/',label=t('unavailableView.1')) => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>${t('unavailableView.2')}</span><a class="btn btn-primary btn-sm" href="${href}">${label}</a></div></div></div>`;
 const memberKey = slug => 'mahalli:m:'+slug;
 
-route('join',(q,slug)=>({html:loadingView,async mount(root){
+route('join',(q,slug)=>({html:loadingView(),async mount(root){
   try{
     if(!q.get('new')){ const code=q.get('m')||localStorage.getItem(memberKey(slug)); if(code) return go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`); }
     const pub=await fetchPublic(slug);
     if(!root.isConnected) return;
-    if(!pub){ root.innerHTML=unavailableView(S.cloud&&S.business.slug===slug?'فعّل البرنامج أولاً ليظهر هذا الرابط لعملائك':'هذا البرنامج غير متاح'); return; }
+    if(!pub){ root.innerHTML=unavailableView(S.cloud&&S.business.slug===slug?t('r_join.1'):t('r_join.2')); return; }
     const {b,d,p}=pub;
-    document.title=`انضم لبرنامج ${b.name}`;
+    document.title=`${t('r_join.3')} ${b.name}`;
     root.innerHTML=`<div class="view" style="background:linear-gradient(180deg, ${d.bg} 0, ${d.bg} 210px, var(--sapphire) 210px)">
       <div class="body" style="padding-top:28px">
+        <div class="join-lang">${langSwitchHTML()}</div>
         <div class="join-hero" style="color:${d.fg}">
-          <div class="logo" style="background:${d.accent};color:${d.bg}">${d.logo?`<img src="${esc(d.logo)}" alt="">`:esc((b.name||'م').trim()[0])}</div>
-          <h2 class="h-lg" style="color:${d.fg}">انضم لبرنامج ${esc(b.name)}</h2>
-          <p class="small" style="opacity:.85">${p.type==='points'?`اجمع ${fmt(p.required)} نقطة`:`اجمع ${fmt(p.required)} أختام`} واحصل على ${esc(rewardTextFor(p,b.currency))} 🎁</p>
+          <div class="logo" style="background:${d.accent};color:${d.bg}">${(d.logo&&safeLogo(d.logo))?`<img src="${esc(safeLogo(d.logo))}" alt="">`:esc((b.name||t('r_join.4')).trim()[0])}</div>
+          <h2 class="h-lg" style="color:${d.fg}">${t('r_join.3')} ${esc(b.name)}</h2>
+          <p class="small" style="opacity:.85">${p.type==='points'?`${t('r_join.5',{p0:fmt(p.required)})}`:`${t('r_join.6',{p0:fmt(p.required)})}`} ${t('r_join.9')} ${esc(rewardTextFor(p,b.currency))} 🎁</p>
         </div>
         <div class="card stack" style="margin-top:6px">
-          ${seg('jmode',[['new','حساب جديد'],['login','لدي بطاقة']],'new')}
+          ${seg('jmode',[['new',t('r_join.7')],['login',t('r_join.8')]],'new')}
           <div id="jfHost"></div>
         </div>
-        <p class="tiny muted center">مدعوم من <a href="#/" class="link">محلي</a> · بدون تطبيق، البطاقة تُحفظ في Google Wallet</p>
+        <p class="tiny muted center">${t('r_join.10')} <a href="#/" class="link">${t('r_join.11')}</a> · ${t('r_join.12')} Google Wallet</p>
       </div></div>`;
     const local=!S.cloud && S.user && S.business.slug===slug;
-    const phoneField=`<div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" autocomplete="tel-national"></div></div>`;
-    const pwField=(m)=>`<div class="field"><label>كلمة المرور</label><input class="input ltr" style="text-align:left" name="password" type="password" required minlength="6" autocomplete="${m==='new'?'new-password':'current-password'}" placeholder="6 أحرف على الأقل"><span class="hint">${m==='new'?'تستخدمها لفتح بطاقتك من أي جهاز.':''}</span></div>`;
+    const phoneField=`<div class="field"><label>${t('r_join.13')}</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required autocomplete="tel-national"></div></div>`;
+    const pwField=(m)=>`<div class="field"><label>${t('r_join.15')}</label><input class="input ltr" style="text-align:left" name="password" type="password" required minlength="8" autocomplete="${m==='new'?'new-password':'current-password'}" ><span class="hint">8 ${t('r_join.16')}${m==='new'?' · '+t('r_join.14'):''}</span></div>`;
     const formHTML=m=>m==='new'?`<form id="jf" class="stack">
-        <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
-        <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
+        <div class="grid-2"><div class="field"><label>${t('r_join.17')}</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
+        <div class="field"><label>${t('r_join.18')}</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
         ${phoneField}${pwField('new')}
-        <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري — لهدية عيد ميلادك)</span></label><input class="input" name="birthday" type="date"></div>
-        <label class="check-row"><input type="checkbox" required><span>أوافق على <a class="link" href="#/privacy">سياسة الخصوصية</a> وعلى استلام إشعارات البرنامج على بطاقتي.</span></label>
-        <button class="btn btn-primary btn-block" type="submit">احصل على بطاقتي</button></form>`
-      :`<form id="jf" class="stack">${phoneField}${pwField('login')}<button class="btn btn-primary btn-block" type="submit">فتح بطاقتي</button></form>`;
-    let mode='new';
+        <div class="field"><label>${t('r_join.19')} <span class="muted">${t('r_join.20')}</span></label><input class="input" name="birthday" type="date"></div>
+        <label class="check-row"><input type="checkbox" required><span>${t('r_join.21')} <a class="link" href="#/privacy">${t('r_join.22')}</a> ${t('r_join.23')}</span></label>
+        <button class="btn btn-primary btn-block" type="submit">${t('r_join.24')}</button></form>`
+      :`<form id="jf" class="stack">${phoneField}${pwField('login')}<button class="btn btn-primary btn-block" type="submit">${t('r_join.25')}</button></form>`;
+    let mode=uiState.joinMode;
     const draw=()=>{ $('#jfHost',root).innerHTML=formHTML(mode); $('#jf',root).onsubmit=submit; };
     const submit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
-      const phone=fd.get('phone').replace(/\s/g,''), pw=fd.get('password');
+      const phone=normPhone(fd.get('phone')), pw=fd.get('password');
+      if(!validPhone(phone)){ btn.disabled=false; return toast(t('r_join.26')); }
       try{
         let code;
         if(local){
@@ -1302,29 +1360,30 @@ route('join',(q,slug)=>({html:loadingView,async mount(root){
         localStorage.setItem(memberKey(slug),code);
         go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`);
       }catch(err){ btn.disabled=false; toast(errMsg(err)); } };
-    bindSeg(root,'jmode',v=>{ mode=v; draw(); });
+    bindSeg(root,'jmode',v=>{ mode=uiState.joinMode=v; draw(); });
     draw();
   }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
 }}));
 
-route('join/done',(q,slug)=>({html:loadingView,async mount(root){
+route('join/done',(q,slug)=>({html:loadingView(),async mount(root){
   try{
     const code=(q.get('m')||'').toUpperCase();
     const card=code?await fetchCard(code):null;
     if(!root.isConnected) return;
-    if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView('لم نجد بطاقتك',`#/join/${slug}?new=1`,'سجّل من جديد'); return; }
+    if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.1'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
     const {b,d,p}=card.pub;
+    if(b.slug!==slug){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.3'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
     localStorage.setItem(memberKey(slug),card.code);
-    document.title=`بطاقتك في ${b.name}`;
+    document.title=`${t('r_join_done.4')} ${b.name}`;
     root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
+        <div class="join-lang join-lang-flow">${langSwitchHTML()}</div>
         <div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
-          <h2 class="h-lg">أهلاً ${esc(card.first)}! بطاقتك جاهزة</h2>
-          <p class="small muted">أضفها لمحفظتك، واعرضها عند الكاشير في كل زيارة.</p></div>
+          <h2 class="h-lg">${t('r_join_done.7',{p0:esc(card.first)})}</h2>
+          <p class="small muted">${t('r_join_done.8')}</p></div>
         ${passHTML({d,p,b,name:shortName({first:card.first,last:card.last}),count:card.balance,code:card.code})}
-        ${card.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>لديك ${fmt(card.rewards)} مكافأة جاهزة</b><span>${esc(rewardTextFor(p,b.currency))} — اعرض بطاقتك عند الكاشير</span></div></div>`:''}
-        <!-- TODO(before production): replace with the official "Add to Google Wallet" button asset from Google's brand guidelines -->
+        ${card.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${t('r_join_done.5',{p0:fmt(card.rewards)})}</b><span>${esc(rewardTextFor(p,b.currency))} — ${t('r_join_done.6')}</span></div></div>`:''}
         <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
-        <p class="tiny muted center">احتفظ بهذه الصفحة: يمكنك فتحها من نفس الرابط في أي وقت.</p>
+        <p class="tiny muted center">${t('r_join_done.9')}</p>
       </div></div>`;
     // use the official button artwork when it has been added at assets/google-wallet-button.svg
     const art=new Image(); art.onload=()=>{ const g=$('#gw',root); if(g){ g.classList.add('gw-official'); g.innerHTML='<img src="assets/google-wallet-button.svg" alt="Add to Google Wallet">'; } }; art.src='assets/google-wallet-button.svg';
@@ -1332,49 +1391,50 @@ route('join/done',(q,slug)=>({html:loadingView,async mount(root){
       const btn=$('#gw',root); btn.disabled=true;
       const r=await callWallet('save-link',{code:card.code});
       btn.disabled=false;
-      if(r.url){ location.href=r.url; return; }
+      if(r.url&&/^https:\/\/pay\.google\.com\/gp\/v\/save\/[\w.-]+$/.test(r.url)){ location.href=r.url; return; }   // never navigate anywhere else
       if(r.error==='wallet_not_configured'||r.error==='offline'||!r.error||(!S.cloud&&S.user)){
-        openSheet('Google Wallet',`<div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>الإضافة المباشرة قيد التفعيل</b>
-          <span>ربط Google Wallet بانتظار التفعيل. احتفظ بهذه الصفحة: تبقى بطاقتك فيها، ويمكنك إضافتها لمحفظتك فور التفعيل.</span></div>`,
-          `<button class="btn btn-primary" data-close-sheet>حسناً</button>`);
-      }else toast('تعذّر إنشاء رابط المحفظة، حاول لاحقاً');
+        openSheet('Google Wallet',`<div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>${t('r_join_done.10')}</b>
+          <span>${t('r_join_done.11')}</span></div>`,
+          `<button class="btn btn-primary" data-close-sheet>${t('r_join_done.12')}</button>`);
+      }else toast(t('r_join_done.13'));
     };
   }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
 }}));
 
 /* ---------- Legal ---------- */
-const legalPage=(title,sections)=>({html:`<div class="view">${topbar(title,{back:S.user?'#/app/more':'#/'})}
-  <div class="body"><article class="prose"><p class="small muted">آخر تحديث: ${new Date().toLocaleDateString('ar',{year:'numeric',month:'long',day:'numeric'})}</p>${sections}</article></div></div>`});
-route('privacy',()=>legalPage('سياسة الخصوصية',`
-  <p>توضح هذه السياسة كيف تجمع منصة «محلي» البيانات وتستخدمها عند استخدام التجّار للوحة التحكم، وعند انضمام العملاء لبرامج الولاء.</p>
-  <h2>البيانات التي نجمعها</h2>
-  <ul><li><b>من العملاء:</b> الاسم، رقم الجوال، وبشكل اختياري تاريخ الميلاد والجنس والبريد الإلكتروني.</li>
-  <li><b>نشاط الولاء:</b> الأختام أو النقاط المكتسبة، المكافآت المستبدلة، وتواريخ الزيارات.</li>
-  <li><b>من التجّار:</b> اسم النشاط، بيانات الفروع، بيانات أعضاء الفريق، وإعدادات البرنامج.</li></ul>
-  <h2>كيف نستخدمها</h2>
-  <ul><li>إصدار بطاقة الولاء وتحديثها داخل Google Wallet.</li><li>تعرّف الكاشير على العميل وإضافة الأختام والمكافآت.</li>
-  <li>إرسال إشعارات البرنامج التي يرسلها التاجر على البطاقة، وإشعارات القرب من الفروع.</li><li>تقارير مجمّعة للتاجر عن أداء برنامجه.</li></ul>
+const legalPage=(title,sections)=>({html:`<div class="view">${topbar(title,{back:S.user?'#/app/more':'#/',lang:true})}
+  <div class="body"><article class="prose"><p class="small muted">${t('legalPage.1')} ${new Date().toLocaleDateString(LANG,{year:'numeric',month:'long',day:'numeric'})}</p>${sections}</article></div></div>`});
+route('privacy',()=>legalPage(t('r_privacy.1'),`
+  <p>${t('r_privacy.2')}</p>
+  <h2>${t('r_privacy.3')}</h2>
+  <ul><li><b>${t('r_privacy.4')}</b> ${t('r_privacy.5')}</li>
+  <li><b>${t('r_privacy.6')}</b> ${t('r_privacy.7')}</li>
+  <li><b>${t('r_privacy.8')}</b> ${t('r_privacy.9')}</li></ul>
+  <h2>${t('r_privacy.10')}</h2>
+  <ul><li>${t('r_privacy.11')} Google Wallet.</li><li>${t('r_privacy.12')}</li>
+  <li>${t('r_privacy.13')}</li><li>${t('r_privacy.14')}</li></ul>
   <h2>Google Wallet</h2>
-  <p>عند إضافة البطاقة إلى Google Wallet تُرسل بيانات البطاقة (اسم البرنامج، الرصيد، رمز العضوية، اسمك المختصر) إلى Google لعرضها في محفظتك، وفق سياسة خصوصية Google.</p>
-  <h2>المشاركة</h2>
-  <p>لا نبيع بياناتك. تُتاح بيانات العميل فقط للتاجر الذي انضم لبرنامجه، ولمزوّدي الخدمة الذين نحتاجهم للتشغيل (الاستضافة و Google Wallet).</p>
-  <h2>الاحتفاظ والحذف</h2>
-  <p>نحتفظ بالبيانات طالما العضوية فعّالة. يمكنك طلب حذف عضويتك وبياناتك في أي وقت بالتواصل معنا أو مع المحل، وتُحذف البطاقة من محفظتك.</p>
-  <h2>الأمان</h2><p>نستخدم اتصالات مشفّرة وصلاحيات وصول محددة لكل تاجر وموظف.</p>
-  <h2>تواصل معنا</h2><p>لأي سؤال أو طلب: <a class="link ltr" href="mailto:${CONFIG.supportEmail}">${CONFIG.supportEmail}</a></p>`));
-route('terms',()=>legalPage('الشروط والأحكام',`
-  <p>باستخدامك منصة «محلي» فإنك توافق على هذه الشروط.</p>
-  <h2>الخدمة</h2><p>«محلي» منصة تتيح للتجّار إنشاء برامج ولاء رقمية بالأختام أو النقاط، وإصدار بطاقات للعملاء داخل Google Wallet.</p>
-  <h2>مسؤولية التاجر</h2><ul><li>تحديد قواعد البرنامج والمكافآت والوفاء بها لعملائه.</li><li>استخدام بيانات العملاء لأغراض البرنامج فقط وبما يتوافق مع القوانين المحلية.</li><li>عدم إرسال حملات مضللة أو مزعجة.</li></ul>
-  <h2>العملاء</h2><p>المكافآت يقدّمها التاجر وليس «محلي». تخضع صلاحية الأختام والمكافآت لسياسات كل برنامج كما تظهر عند الانضمام.</p>
-  <h2>إساءة الاستخدام</h2><p>يحق لنا إيقاف أي حساب يسيء استخدام المنصة أو يتلاعب بالأختام والمكافآت.</p>
-  <h2>التعديلات</h2><p>قد نحدّث هذه الشروط، ونُعلم التجّار بأي تغيير جوهري.</p>
-  <h2>تواصل</h2><p><a class="link ltr" href="mailto:${CONFIG.supportEmail}">${CONFIG.supportEmail}</a></p>`));
+  <p>${t('r_privacy.15')} Google.</p>
+  <h2>${t('r_privacy.25')}</h2><p>${t('r_privacy.24')}</p>
+  <h2>${t('r_privacy.16')}</h2>
+  <p>${t('r_privacy.17')} Google Wallet).</p>
+  <h2>${t('r_privacy.18')}</h2>
+  <p>${t('r_privacy.19')}</p>
+  <h2>${t('r_privacy.20')}</h2><p>${t('r_privacy.21')}</p>
+  <h2>${t('r_privacy.22')}</h2><p>${t('r_privacy.23')} <a class="link ltr" href="mailto:${CONFIG.supportEmail}">${CONFIG.supportEmail}</a></p>`));
+route('terms',()=>legalPage(t('r_terms.1'),`
+  <p>${t('r_terms.2')}</p>
+  <h2>${t('r_terms.3')}</h2><p>${t('r_terms.4')} Google Wallet.</p>
+  <h2>${t('r_terms.5')}</h2><ul><li>${t('r_terms.6')}</li><li>${t('r_terms.7')}</li><li>${t('r_terms.8')}</li></ul>
+  <h2>${t('r_terms.9')}</h2><p>${t('r_terms.10')}</p>
+  <h2>${t('r_terms.11')}</h2><p>${t('r_terms.12')}</p>
+  <h2>${t('r_terms.13')}</h2><p>${t('r_terms.14')}</p>
+  <h2>${t('r_terms.15')}</h2><p><a class="link ltr" href="mailto:${CONFIG.supportEmail}">${CONFIG.supportEmail}</a></p>`));
 
 /* ============================================================
    Router
    ============================================================ */
-const TABS=[['app/home','home','الرئيسية'],['app/customers','users','العملاء'],['app/scan','scan',''],['app/campaigns','megaphone','الحملات'],['app/more','grid','المزيد']];
+const TABS=[['app/home','home',tl('TABS.1')],['app/customers','users',tl('TABS.2')],['app/scan','scan',''],['app/campaigns','megaphone',tl('TABS.3')],['app/more','grid',tl('TABS.4')]];
 let current=null;
 function go(h){ if(location.hash===h) render(); else location.hash=h; }
 function redirect(h){ setTimeout(()=>go(h)); return {html:'<div class="view"></div>'}; }
@@ -1396,21 +1456,40 @@ function render(){
   const scr=$('#screen'); const host=document.createElement('div'); host.className='host'; host.innerHTML=v.html;
   scr.replaceChildren(host); scr.scrollTop=0;
   v.mount&&v.mount(host);
-  const tb=$('#tabbar'); const isApp=key.startsWith('app/')&&TABS.some(t=>t[0]===key);
+  const tb=$('#tabbar'); const isApp=key.startsWith('app/')&&TABS.some(tt=>tt[0]===key);
   tb.hidden=!isApp;
-  if(isApp) tb.innerHTML=TABS.map(([k,i,l])=>l?`<a class="tab ${k===key?'on':''}" href="#/${k}">${icon(i)}<span>${l}</span></a>`:`<a class="tab-scan" href="#/${k}" aria-label="مسح">${icon(i)}</a>`).join('');
-  document.title = key.startsWith('join') && S.business.name ? `انضم لبرنامج ${S.business.name}` : 'محلي — بطاقات ولاء داخل Google Wallet';
+  if(isApp) tb.innerHTML=TABS.map(([k,i,l])=>l?`<a class="tab ${k===key?'on':''}" href="#/${k}">${icon(i)}<span>${l}</span></a>`:`<a class="tab-scan" href="#/${k}" aria-label="${t('render.1')}">${icon(i)}</a>`).join('');
+  document.title = key.startsWith('join') && S.business.name ? `${t('render.2')} ${S.business.name}` : t('render.3');
 }
 window.addEventListener('hashchange',render);
 
+function clearDeviceData(){ localStorage.removeItem(STORE_KEY); Object.keys(localStorage).filter(k=>k.startsWith('mahalli:m:')).forEach(k=>localStorage.removeItem(k)); }
+const uiState = { authMode:'up', joinMode:'new' };
+const fatalView = msg => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('shield')}</div><b>${t('fatalView.1')}</b><span>${esc(msg)}</span>
+  <button class="btn btn-primary btn-sm" id="retry" style="margin-top:8px">${t('fatalView.2')}</button><button class="btn btn-ghost btn-sm" id="fatalOut">${t('fatalView.3')}</button></div></div></div>`;
+// re-render the current screen in the new language without reloading; typed values and scroll position are kept
+window.onLangChange = () => {
+  const scr=$('#screen'), top=scr.scrollTop, vals={};
+  $$('input,textarea,select',scr).forEach(el=>{ const k=el.id||el.name; if(k&&!vals[k]) vals[k]=el.type==='checkbox'?{c:el.checked}:{v:el.value}; });
+  relocalizeDemo(); render();
+  $$('input,textarea,select',scr).forEach(el=>{ const k=el.id||el.name, v=k&&vals[k]; if(!v) return; if('c' in v) el.checked=v.c; else if(el.type!=='file') el.value=v.v; });
+  scr.scrollTop=top;
+};
 async function boot(){
-  $('#screen').replaceChildren(Object.assign(document.createElement('div'),{className:'host',innerHTML:loadingView}));
+  await initLang();
+  $('#screen').replaceChildren(Object.assign(document.createElement('div'),{className:'host',innerHTML:loadingView()}));
   if(SB){
     try{
       const {data}=await SB.auth.getSession();
       if(data.session) await loadCloud(data.session.user);
-    }catch(e){ console.error(e); S=freshState(); toast(errMsg(e)); }
-    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); render(); } });
+    }catch(e){
+      console.error(e); S=freshState();
+      const host=document.createElement('div'); host.className='host'; host.innerHTML=fatalView(errMsg(e)); $('#screen').replaceChildren(host);
+      $('#retry',host).onclick=()=>boot();
+      $('#fatalOut',host).onclick=async()=>{ try{ await SB.auth.signOut(); }catch(_){} clearDeviceData(); S=freshState(); go('#/'); render(); };
+      return;
+    }
+    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); toast(t('boot.1')); go('#/auth'); } });
   }
   render();
 }
