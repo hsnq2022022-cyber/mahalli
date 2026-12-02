@@ -111,6 +111,11 @@ const rpc={
     const after=await p.evaluate(()=>({n:S.events.length,local:S.events.filter(e=>e.local).length}));
     if(after.n!==before+1||after.local!==localsBefore-1) throw new Error('duplicate or unmatched event: '+JSON.stringify({before,...after})); });
   await step('campaign (wallet off)',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','hello'); await p.click('#sendC'); await p.waitForSelector('text=requires Google Wallet to be activated first'); });
+  await step('campaign over WhatsApp: one prefilled link per customer',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','Weekend offer');
+    await p.click('#waC'); await p.waitForSelector('#waList a[href^="https://wa.me/964"]');
+    const href=await p.getAttribute('#waList a','href'); if(!decodeURIComponent(href).includes('Weekend offer')) throw new Error('text not prefilled: '+href);
+    await p.evaluate(()=>{ document.querySelector('#waList a').addEventListener('click',e=>e.preventDefault(),{once:true}); }); await p.click('#waList a'); await p.waitForSelector('#waDone >> text=1 /');
+    await p.keyboard.press('Escape'); });
   await step('sync wait',async()=>{ await p.waitForTimeout(1200); });
   const slug=db.businesses[0].slug;
 

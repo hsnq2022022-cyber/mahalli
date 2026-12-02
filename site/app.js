@@ -478,9 +478,10 @@ function passHTML({d=S.design,p=S.program,b=S.business,name=t('passHTML.1'),coun
   d={...d,bg:safeColor(d.bg,'#0F52BA'),fg:safeColor(d.fg,'#EEF5FB'),accent:safeColor(d.accent,'#A6C5D7'),emoji:esc(d.emoji||'⭐')};
   const logoUrl = d.logo && (/^data:image\/(png|jpeg|webp);base64,/.test(d.logo) ? d.logo : safeLogo(d.logo));
   const logo = logoUrl?`<img src="${esc(logoUrl)}" alt="">`:esc((b.name||t('passHTML.2')).trim()[0]);
+  // stamps look hand-pressed: each filled one gets its own small, deterministic tilt
   const stampsGrid = (n,cols)=>{
-    let s=''; for(let i=0;i<n;i++){ const f=i<count, last=i===n-1&&!f;
-      s+=`<div class="stamp ${f?'f':''} ${last?'g':''} ${i===popIndex?'pop':''}">${last?'🎁':(f?d.emoji:'<span style="opacity:.35">'+d.emoji+'</span>')}</div>`; }
+    let s=''; for(let i=0;i<n;i++){ const f=i<count, last=i===n-1, goal=last&&!f, rot=((i*37+11)%15)-7;
+      s+=`<div class="stamp ${f?'f':''} ${goal?'g':''} ${last&&f?'gf':''} ${i===popIndex?'pop':''}" style="--r:${rot}deg">${goal?'<span class="gi">🎁</span>':(f?`<span class="si">${last?'🎁':d.emoji}</span>`:`<span class="ei">${d.emoji}</span>`)}</div>`; }
     return `<div class="stamps" style="--cols:${cols}">${s}</div>`;
   };
   let body;
@@ -495,7 +496,9 @@ function passHTML({d=S.design,p=S.program,b=S.business,name=t('passHTML.1'),coun
   }else{
     body=stampsGrid(Math.min(req,20), req<=4?req:req<=8?4:5);
   }
-  return `<div class="pass ${mini?'mini':''}" style="--bg:${d.bg};--fg:${d.fg};--ac:${d.accent}">
+  const full=!isPoints&&shape!=='number'&&shape!=='progress'&&count>=req;
+  if(full&&!mini) body+=`<div class="pass-ready"><span>🎉 ${t('passHTML.ready')}</span></div>`;
+  return `<div class="pass ${mini?'mini':''} ${full?'full':''}" style="--bg:${d.bg};--fg:${d.fg};--ac:${d.accent}">
     <div class="pass-top"><div class="pass-logo">${logo}</div>
       <div class="pass-name">${esc(b.name||t('passHTML.5'))}<small>${isPoints?t('passHTML.6'):t('passHTML.7')}</small></div>
       <div class="pass-count"><small>${isPoints?t('passHTML.8'):t('passHTML.9')}</small><b>${fmt(count)}/${fmt(req)}</b></div></div>
@@ -1090,6 +1093,7 @@ route('app/campaigns',()=>{
       <div class="phone-mock"><div class="time">9:41</div><div class="date">${t('r_app_campaigns.17')}</div>
         <div class="notif"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">${esc(bizInitial())}</div><div class="nt"><b>${esc(S.business.name)} <em>${t('r_app_campaigns.18')}</em></b><span id="pv">${t('r_app_campaigns.19')}</span></div></div></div>
       <button class="btn btn-primary btn-block" id="sendC" disabled>${icon('send')} ${t('r_app_campaigns.20')}</button>
+      <button class="btn btn-ghost btn-block" id="waC" disabled>${icon('send')} ${t('wa.send')}</button>
       <div class="section-t"><h3>${t('r_app_campaigns.21')}</h3></div>
       <div id="hist"></div>
     </div></div>`,
@@ -1109,7 +1113,18 @@ route('app/campaigns',()=>{
         $('#pall',sh).onclick=()=>{ S.customers.forEach(c=>st.ids.add(c.id)); draw(); };
         $('#pok',sh).onclick=()=>{ closeSheet(); cnt(); valid(); };
         draw(); });
-    const valid=()=>{ $('#sendC',root).disabled=!$('#ctext',root).value.trim() || (st.when==='later'&&!$('#whenAt',root).value) || (st.aud==='custom'&&!st.ids.size); };
+    const valid=()=>{ $('#sendC',root).disabled=!$('#ctext',root).value.trim() || (st.when==='later'&&!$('#whenAt',root).value) || (st.aud==='custom'&&!st.ids.size);
+      $('#waC',root).disabled=!$('#ctext',root).value.trim() || (st.aud==='custom'&&!st.ids.size); };
+    // WhatsApp channel: works today for every customer with a phone number (one tap each, no paid API)
+    $('#waC',root).onclick=()=>{ const text=$('#ctext',root).value.trim(); if(!text) return; const list=recips().filter(c=>c.phone);
+      if(!list.length) return toast(t('r_app_campaigns.35'));
+      const msg=`${S.business.name}: ${text}`, done=new Set();
+      openSheet(t('wa.send'),`<p class="small muted">${t('wa.help',{p0:fmt(list.length)})}</p><div class="list" id="waList">${list.slice(0,300).map(c=>{
+          const num=(country(c.cc).dial+c.phone).replace(/\D/g,'');
+          return `<a class="li" data-w="${esc(c.id)}" href="https://wa.me/${num}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener"><span class="avatar">${esc(initials(c))}</span><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr align-s">${esc(country(c.cc).dial)} ${esc(c.phone)}</span></span><span class="pill" data-st>${t('wa.open')}</span></a>`; }).join('')}</div>`,
+        `<span class="tiny muted" id="waDone">0 / ${fmt(Math.min(list.length,300))}</span>`,
+        sh=>{ $('#waList',sh).addEventListener('click',e=>{ const a=e.target.closest('[data-w]'); if(!a) return; done.add(a.dataset.w);
+          const pill=$('[data-st]',a); pill.textContent=t('wa.sent'); pill.classList.add('ok'); $('#waDone',sh).textContent=`${fmt(done.size)} / ${fmt(Math.min(list.length,300))}`; }); }); };
     const hist=()=>{ $('#hist',root).innerHTML=S.campaigns.length?`<div class="list">${[...S.campaigns].reverse().map(c=>`<div class="li"><span class="ic">${icon(c.scheduled?'clock':'send')}</span><span class="tx"><b>${esc(c.name||t('r_app_campaigns.30'))}</b><span>${esc(c.text)}</span></span><span class="pill ${c.scheduled&&c.status!=='sent'?'warn':'ok'}">${c.status==='failed'?t('r_app_campaigns.failed'):c.scheduled&&c.status!=='sent'?t('r_app_campaigns.31'):fmt(c.count)+t('r_app_campaigns.32')}</span>${c.status==='scheduled'?`<button class="icon-btn" data-cx="${c.id}" aria-label="${t('r_app_campaigns.cancel')}">${icon('trash')}</button>`:''}</div>`).join('')}</div>`
       :`<div class="empty"><div class="ic">${icon('send')}</div><b>${t('r_app_campaigns.33')}</b><span>${t('r_app_campaigns.34')}</span></div>`; };
     $('#aud',root).onchange=e=>{st.aud=e.target.value; cnt(); valid(); if(st.aud==='custom') pick();};
@@ -1148,6 +1163,32 @@ route('app/campaigns',()=>{
 });
 
 /* ---------- App: Segments ---------- */
+/* ---------- Reports (owner + manager): server-side aggregates, single-series charts ---------- */
+// column chart: thin columns (<=24px), 4px rounded caps, 2px gaps, hairline grid, hover/tap tooltip, LTR time axis
+function columnChart(values,labels,tips,{height=150,ticks=[0,Math.floor((values.length-1)/2),values.length-1]}={}){
+  const n=values.length, max=Math.max(1,...values), step=niceStep(max), top=Math.ceil(max/step)*step;
+  const W=320, H=height, padL=28, padB=18, padT=8, cw=(W-padL)/n, bw=Math.max(2,Math.min(24,cw-2));
+  const y=v=>padT+(H-padT-padB)*(1-v/top), grid=[0,top/2,top];
+  const bars=values.map((v,i)=>{ const x=padL+i*cw+(cw-bw)/2, yy=y(v), h=Math.max(0,H-padB-yy), r=Math.min(4,h,bw/2);
+    return `<path class="col" d="M${x},${H-padB}V${yy+r}q0,-${r} ${r},-${r}h${bw-2*r}q${r},0 ${r},${r}V${H-padB}Z"><title>${esc(tips[i])}</title></path>`; }).join('');
+  return `<div class="rchart" dir="ltr" data-tips='${esc(JSON.stringify(tips))}' data-n="${n}" data-pad="${padL}" data-w="${W}">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(tips.join(' · '))}">
+      ${grid.map(g=>`<line class="grid" x1="${padL}" x2="${W}" y1="${y(g)}" y2="${y(g)}"/><text class="ax" x="${padL-4}" y="${y(g)+3}" text-anchor="end">${fmt(g)}</text>`).join('')}
+      ${bars}
+      ${ticks.filter((v,i,a)=>a.indexOf(v)===i&&v>=0&&v<n).map(i=>`<text class="ax" x="${padL+i*cw+cw/2}" y="${H-4}" text-anchor="${i===0?'start':i===n-1?'end':'middle'}">${esc(labels[i])}</text>`).join('')}
+    </svg><div class="rtip" hidden></div></div>`;
+}
+function niceStep(max){ const raw=max/2, mag=Math.pow(10,Math.floor(Math.log10(raw||1))); return [1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw)||mag*10; }
+function wireCharts(root){
+  root.querySelectorAll('.rchart').forEach(el=>{
+    const tips=JSON.parse(el.dataset.tips), n=+el.dataset.n, pad=+el.dataset.pad, W=+el.dataset.w, tip=$('.rtip',el), cols=el.querySelectorAll('.col');
+    const show=ev=>{ const r=el.getBoundingClientRect(), x=(ev.clientX-r.left)/r.width*W; const i=Math.max(0,Math.min(n-1,Math.floor((x-pad)/((W-pad)/n))));
+      cols.forEach((c,k)=>c.classList.toggle('on',k===i)); tip.hidden=false; tip.textContent=tips[i];
+      const left=Math.max(0,Math.min(r.width-tip.offsetWidth,ev.clientX-r.left-tip.offsetWidth/2)); tip.style.left=left+'px'; };
+    const hide=()=>{ tip.hidden=true; cols.forEach(c=>c.classList.remove('on')); };
+    el.addEventListener('pointermove',show); el.addEventListener('pointerdown',show); el.addEventListener('pointerleave',hide);
+  });
+}
 route('app/reports',()=>{
   let days=30, data=null;
   return {html:`<div class="view">
@@ -1158,39 +1199,74 @@ route('app/reports',()=>{
     </div></div>`,
   mount(root){
     const load=async()=>{
+      $('#rep',root).innerHTML=`<p class="small muted center">${t('r_app_report.loading')}</p>`;
       try{
         if(isCloud()){ const {data:r,error}=await SB.rpc('business_report',{p_business:S.business.id,p_days:days}); if(error) throw error; data=r; }
-        else{   // demo account: computed from the local events (no branch/cashier attribution there)
-          const since=new Date(); since.setHours(0,0,0,0); since.setDate(since.getDate()-days+1); const ev=S.events.filter(e=>e.at>=since.getTime());
-          const daily=[]; for(let i=0;i<days;i++){ const d0=new Date(since); d0.setDate(d0.getDate()+i); const d1=d0.getTime()+864e5, inDay=ev.filter(e=>e.at>=d0.getTime()&&e.at<d1);
-            daily.push({d:d0.toISOString().slice(0,10),earn:inDay.filter(e=>e.kind==='earn').length,redeem:inDay.filter(e=>e.kind==='redeem').length,joined:inDay.filter(e=>e.kind==='join').length}); }
-          data={days,totals:{visits:ev.filter(e=>e.kind==='earn').length,redeem:ev.filter(e=>e.kind==='redeem').length,joined:ev.filter(e=>e.kind==='join').length,
-            active:new Set(ev.filter(e=>e.kind==='earn').map(e=>e.cid)).size},daily,branches:[],staff:[]};
-        }
+        else data=localReport(days);
         draw();
       }catch(err){ $('#rep',root).innerHTML=`<div class="empty"><b>${esc(errMsg(err))}</b></div>`; }
     };
+    const delta=(cur,prev)=>{ if(prev===undefined||prev===null) return '';
+      if(!prev) return cur?`<span class="delta up">▲ ${t('r_app_report.new')}</span>`:`<span class="delta">— ${t('r_app_report.same')}</span>`;
+      const pc=Math.round((cur-prev)/prev*100);
+      return pc===0?`<span class="delta">— ${t('r_app_report.same')}</span>`:`<span class="delta ${pc>0?'up':'down'}">${pc>0?'▲':'▼'} ${fmt(Math.abs(pc))}% <em>${t('r_app_report.vsPrev')}</em></span>`; };
+    const dfmt=(iso,o)=>new Date(iso+'T12:00:00').toLocaleDateString(LANG,o);
     const draw=()=>{
-      const T=data.totals; let pts=data.daily.map(x=>({l:x.d.slice(5),v:x.earn}));
-      if(pts.length>31){ const w=[]; for(let i=0;i<pts.length;i+=7){ const c=pts.slice(i,i+7); w.push({l:c[0].l,v:c.reduce((a,x)=>a+x.v,0)}); } pts=w; }   // 90 days: weekly bars
-      const max=Math.max(1,...pts.map(x=>x.v));
+      const T=data.totals, P=data.prev||{}, rate=T.active?Math.round(T.returning/T.active*100):0;
+      let pts=data.daily.map(x=>({d:x.d,v:x.earn}));
+      let tips=pts.map(x=>`${dfmt(x.d,{weekday:'short',day:'numeric',month:'short'})}: ${fmt(x.v)} ${t('r_app_report.visitsU')}`), labels=pts.map(x=>dfmt(x.d,{day:'numeric',month:'short'}));
+      if(pts.length>31){ const w=[]; for(let i=0;i<pts.length;i+=7){ const c=pts.slice(i,i+7); w.push({d:c[0].d,e:c[c.length-1].d,v:c.reduce((a,x)=>a+x.v,0)}); }
+        tips=w.map(x=>`${dfmt(x.d,{day:'numeric',month:'short'})} – ${dfmt(x.e,{day:'numeric',month:'short'})}: ${fmt(x.v)} ${t('r_app_report.visitsU')}`); labels=w.map(x=>dfmt(x.d,{day:'numeric',month:'short'})); pts=w; }
+      const hrs=data.hours||[], wd=data.weekdays||[];
+      const peakH=hrs.length?hrs.indexOf(Math.max(...hrs)):-1, peakD=wd.length?wd.indexOf(Math.max(...wd)):-1;
+      const dayName=i=>new Date(Date.UTC(2023,0,1+i)).toLocaleDateString(LANG,{weekday:'long',timeZone:'UTC'});
+      const hourName=h=>new Date(Date.UTC(2023,0,1,h)).toLocaleTimeString(LANG,{hour:'numeric',timeZone:'UTC'});
+      const rank=(arr,name,sub)=>{ if(!arr.length||!arr.some(x=>x.visits)) return `<p class="small muted">${t('r_app_report.none')}</p>`; const mx=Math.max(1,...arr.map(x=>x.visits));
+        return `<div class="rank">${arr.map(x=>`<div class="rrow"><div class="rtop"><b>${esc(name(x))}</b><span class="num">${fmt(x.visits)}</span></div>
+          <div class="rbar"><i style="inline-size:${Math.max(2,x.visits/mx*100)}%"></i></div><span class="tiny muted">${sub(x)}</span></div>`).join('')}</div>`; };
       const roleName=r=>r==='owner'?t('r_app_report.owner'):r==='manager'?t('r_app_team.5'):t('r_app_team.4');
-      const rows=(arr,name,sub)=>arr.length?`<div class="list">${arr.map(x=>`<div class="li"><span class="tx"><b>${esc(name(x))}</b><span>${sub(x)}</span></span><span class="pill">${fmt(x.visits)}</span></div>`).join('')}</div>`
-        :`<p class="small muted">${t('r_app_report.none')}</p>`;
-      $('#rep',root).innerHTML=`<div class="stats3" style="grid-template-columns:repeat(2,1fr)">
-          <div class="kpi"><span class="l">${icon('sparkle')} ${t('r_app_report.visits')}</span><div class="v">${fmt(T.visits)}</div></div>
-          <div class="kpi"><span class="l">${icon('gift')} ${t('r_app_report.redeem')}</span><div class="v">${fmt(T.redeem)}</div></div>
-          <div class="kpi"><span class="l">${icon('users')} ${t('r_app_report.joined')}</span><div class="v">${fmt(T.joined)}</div></div>
-          <div class="kpi"><span class="l">${icon('chart')} ${t('r_app_report.active')}</span><div class="v">${fmt(T.active)}</div></div></div>
-        <div class="card"><div class="card-h"><h3 class="h-md">${t('r_app_report.daily')}</h3></div>
-          <div class="bars">${pts.map(x=>`<div class="bar"><i style="height:${x.v/max*100}%"></i></div>`).join('')}</div></div>
-        ${isCloud()?`<div class="section-t"><h3>${t('r_app_report.branches')}</h3></div>${rows(data.branches,x=>x.name,x=>`${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}
-          <div class="section-t"><h3>${t('r_app_report.staff')}</h3></div>${rows(data.staff,x=>x.name==='owner'?t('r_app_report.owner'):x.name,x=>`${roleName(x.role)} · ${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}`:''}`;
+      const kpi=(ic,label,v,d)=>`<div class="kpi rk"><span class="l">${icon(ic)} ${label}</span><div class="v">${v}</div>${d||''}</div>`;
+      $('#rep',root).innerHTML=`
+        <div class="rkpis">
+          ${kpi('sparkle',t('r_app_report.visits'),fmt(T.visits),delta(T.visits,P.visits))}
+          ${kpi('users',t('r_app_report.active'),fmt(T.active),delta(T.active,P.active))}
+          ${kpi('userplus',t('r_app_report.joined'),fmt(T.joined),delta(T.joined,P.joined))}
+          ${kpi('gift',t('r_app_report.redeem'),fmt(T.redeem),delta(T.redeem,P.redeem))}
+          ${kpi('chart',t('r_app_report.returning'),fmt(rate)+'%',`<span class="delta"><em>${t('r_app_report.returningS',{p0:fmt(T.returning||0)})}</em></span>`)}
+          ${T.rewards===null||T.rewards===undefined?'':kpi('gift',t('r_app_report.rewards'),fmt(T.rewards),`<span class="delta"><em>${t('r_app_report.rewardsS')}</em></span>`)}
+        </div>
+        <div class="card"><div class="card-h"><div><h3 class="h-md">${t('r_app_report.daily')}</h3><span class="tiny muted">${t('r_app_report.dailyS')}</span></div></div>
+          ${columnChart(pts.map(x=>x.v),labels,tips)}
+          <details class="rtable"><summary class="tiny">${t('r_app_report.table')}</summary>
+            <table><thead><tr><th>${t('r_app_report.date')}</th><th>${t('r_app_report.visits')}</th><th>${t('r_app_report.redeem')}</th><th>${t('r_app_report.joined')}</th></tr></thead>
+            <tbody>${data.daily.slice().reverse().map(x=>`<tr><td>${dfmt(x.d,{day:'numeric',month:'short'})}</td><td>${fmt(x.earn)}</td><td>${fmt(x.redeem)}</td><td>${fmt(x.joined)}</td></tr>`).join('')}</tbody></table></details>
+        </div>
+        ${hrs.length?`<div class="card"><div class="card-h"><div><h3 class="h-md">${t('r_app_report.hours')}</h3><span class="tiny muted">${peakH>=0&&hrs[peakH]?t('r_app_report.peak',{p0:hourName(peakH)}):t('r_app_report.none')}</span></div></div>
+          ${columnChart(hrs,hrs.map((v,h)=>hourName(h)),hrs.map((v,h)=>`${hourName(h)}: ${fmt(v)} ${t('r_app_report.visitsU')}`),{height:110,ticks:[0,6,12,18,23]})}</div>`:''}
+        ${wd.length?`<div class="card"><div class="card-h"><div><h3 class="h-md">${t('r_app_report.weekdays')}</h3><span class="tiny muted">${peakD>=0&&wd[peakD]?t('r_app_report.peakDay',{p0:dayName(peakD)}):t('r_app_report.none')}</span></div></div>
+          ${rank(wd.map((v,i)=>({n:dayName(i),visits:v})),x=>x.n,()=> '')}</div>`:''}
+        ${isCloud()?`<div class="card"><div class="card-h"><h3 class="h-md">${t('r_app_report.top')}</h3></div>${rank(data.top||[],x=>x.name,x=>`${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}</div>
+          <div class="card"><div class="card-h"><h3 class="h-md">${t('r_app_report.branches')}</h3></div>${rank(data.branches,x=>x.name,x=>`${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}</div>
+          <div class="card"><div class="card-h"><h3 class="h-md">${t('r_app_report.staff')}</h3></div>${rank(data.staff,x=>x.name==='owner'?t('r_app_report.owner'):x.name,x=>`${roleName(x.role)} · ${fmt(x.redeem)} ${t('r_app_report.redeem')}`)}</div>`:''}
+        <p class="tiny muted center">${t('r_app_report.tz',{p0:esc(data.tz||S.business.timezone||'')})}</p>`;
+      wireCharts($('#rep',root));
     };
     bindSeg(root,'rdays',v=>{ days=Number(v); load(); });
     load();
   }};
 });
+// demo account: the same shape computed from the local events
+function localReport(days){
+  const day=864e5, since=new Date(); since.setHours(0,0,0,0); since.setDate(since.getDate()-days+1);
+  const s0=since.getTime(), p0=s0-days*day, inR=(e,a,b)=>e.at>=a&&e.at<b;
+  const cur=S.events.filter(e=>e.at>=s0), old=S.events.filter(e=>inR(e,p0,s0)), earn=cur.filter(e=>e.kind==='earn');
+  const agg=a=>({visits:a.filter(e=>e.kind==='earn').length,redeem:a.filter(e=>e.kind==='redeem').length,joined:a.filter(e=>e.kind==='join').length,active:new Set(a.filter(e=>e.kind==='earn').map(e=>e.cid)).size});
+  const per={}; earn.forEach(e=>per[e.cid]=(per[e.cid]||0)+1);
+  const daily=[]; for(let i=0;i<days;i++){ const d0=new Date(since); d0.setDate(d0.getDate()+i); const a=d0.getTime(), list=cur.filter(e=>inR(e,a,a+day));
+    daily.push({d:`${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,'0')}-${String(d0.getDate()).padStart(2,'0')}`,earn:list.filter(e=>e.kind==='earn').length,redeem:list.filter(e=>e.kind==='redeem').length,joined:list.filter(e=>e.kind==='join').length}); }
+  const hours=Array(24).fill(0), weekdays=Array(7).fill(0); earn.forEach(e=>{ const d=new Date(e.at); hours[d.getHours()]++; weekdays[d.getDay()]++; });
+  return {days,tz:S.business.timezone,totals:{...agg(cur),returning:Object.values(per).filter(n=>n>=2).length,rewards:null},prev:agg(old),daily,hours,weekdays,top:[],branches:[],staff:[]};
+}
 
 route('app/segments',()=>({html:`<div class="view">
     ${topbar(t('r_app_segments.1'),{back:'#/app/more',sub:t('r_app_segments.2')})}

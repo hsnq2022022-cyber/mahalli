@@ -477,3 +477,67 @@ html[dir=ltr] .phone-row,html[dir=ltr] .ltr{text-align:left}
 /* static legal pages: only the article in the active language is shown */
 .legal-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 html[lang=ar] .legal article[lang=en],html[lang=en] .legal article[lang=ar]{display:none}
+
+/* ---------- reports ---------- */
+.rkpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.kpi.rk .v{font-variant-numeric:tabular-nums}
+.delta{display:block;font-size:11.5px;margin-top:4px;color:var(--powder)}
+.delta.up{color:var(--ok)} .delta.down{color:var(--warn)}
+.delta em{font-style:normal;color:var(--powder);opacity:.85}
+.rchart{position:relative;margin-top:8px;touch-action:pan-y}
+.rchart svg{display:block;inline-size:100%;block-size:auto;overflow:visible}
+.rchart .grid{stroke:rgba(214,230,243,.14);stroke-width:1;vector-effect:non-scaling-stroke}
+.rchart .ax{fill:var(--powder);font-size:9px;font-family:inherit}
+.rchart .col{fill:var(--ice-hi);opacity:.82;transition:opacity .15s}
+.rchart .col.on{opacity:1;fill:#fff}
+.rtip{position:absolute;top:-6px;transform:translateY(-100%);background:var(--ice-hi);color:var(--sapphire-3);font-size:12px;font-weight:600;padding:5px 9px;border-radius:8px;white-space:nowrap;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.rank{display:flex;flex-direction:column;gap:12px;margin-top:6px}
+.rrow .rtop{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.rrow .num{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ice-hi)}
+.rbar{block-size:8px;border-radius:4px;background:rgba(214,230,243,.10);margin:5px 0 3px;overflow:hidden}
+.rbar i{display:block;block-size:100%;background:var(--ice-hi);opacity:.82;border-radius:4px}
+.rtable{margin-top:10px}
+.rtable summary{cursor:pointer;color:var(--powder)}
+.rtable table{inline-size:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.rtable th,.rtable td{padding:6px 4px;text-align:start;border-block-end:1px solid rgba(214,230,243,.10)}
+.rtable th{color:var(--powder);font-weight:600}
+
+/* ---------- premium stamp card ---------- */
+.pass{background:
+    radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,#fff 14%,transparent),transparent 55%),
+    repeating-linear-gradient(135deg,color-mix(in srgb,var(--fg) 3.5%,transparent) 0 1.5px,transparent 1.5px 9px),
+    linear-gradient(160deg,color-mix(in srgb,var(--bg) 86%,#fff) 0%,var(--bg) 45%,color-mix(in srgb,var(--bg) 82%,#000) 100%);
+  box-shadow:0 18px 40px -18px rgba(0,0,0,.55),0 2px 0 rgba(255,255,255,.06) inset,0 0 0 1px color-mix(in srgb,var(--fg) 10%,transparent) inset}
+.pass-meta{position:relative;padding-top:12px}
+.pass-meta::before{content:"";position:absolute;inset-inline:-4px;top:0;border-top:1.5px dashed color-mix(in srgb,var(--fg) 26%,transparent)}
+.stamps{gap:10px}
+.stamp{position:relative;border:0;transition:transform .25s var(--ease)}
+/* empty: a pressed-in well */
+.stamp:not(.f){background:color-mix(in srgb,#000 16%,transparent);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.32),inset 0 -1px 0 color-mix(in srgb,#fff 10%,transparent)}
+.stamp .ei{opacity:.26;filter:grayscale(1);font-size:.9em}
+/* filled: a rubber-stamp impression with an inner dashed ring and a tick */
+.stamp.f{transform:rotate(var(--r,0deg));
+  background:radial-gradient(circle at 34% 28%,color-mix(in srgb,var(--ac) 65%,#fff) 0,var(--ac) 52%,color-mix(in srgb,var(--ac) 78%,#000) 100%);
+  box-shadow:0 3px 8px -2px rgba(0,0,0,.4),inset 0 -2px 0 color-mix(in srgb,#000 14%,transparent),inset 0 1px 0 color-mix(in srgb,#fff 35%,transparent)}
+.stamp.f::before{content:"";position:absolute;inset:11%;border-radius:50%;border:1.5px dashed color-mix(in srgb,var(--bg) 42%,transparent)}
+.stamp.f::after{content:"✓";position:absolute;inset-block-start:-3px;inset-inline-end:-3px;width:17px;height:17px;border-radius:50%;
+  background:var(--fg);color:var(--bg);font-size:10px;font-weight:800;display:grid;place-items:center;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.stamp .si{position:relative;filter:drop-shadow(0 1px 0 color-mix(in srgb,#fff 30%,transparent))}
+/* the reward slot */
+.stamp.g{background:color-mix(in srgb,var(--ac) 14%,transparent);box-shadow:0 0 0 2px var(--ac) inset,0 0 18px -4px var(--ac);animation:goalGlow 2.4s ease-in-out infinite}
+.stamp.g .gi{font-size:1.05em}
+.stamp.gf{background:radial-gradient(circle at 34% 28%,#fff6d6 0,#f5c451 55%,#c98a12 100%)}
+.stamp.gf::before{border-color:rgba(120,70,0,.45)}
+@keyframes goalGlow{50%{box-shadow:0 0 0 2px var(--ac) inset,0 0 26px -2px var(--ac)}}
+/* the moment a stamp is pressed */
+.stamp.pop{animation:stampPress .55s cubic-bezier(.2,.9,.25,1.2)}
+@keyframes stampPress{0%{transform:scale(1.7) rotate(calc(var(--r,0deg) - 18deg));opacity:0}55%{transform:scale(.9) rotate(var(--r,0deg));opacity:1}100%{transform:scale(1) rotate(var(--r,0deg))}}
+/* completed card */
+.pass.full::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.22) 45%,transparent 60%);background-size:250% 100%;animation:passShine 3.2s ease-in-out infinite}
+@keyframes passShine{0%{background-position:120% 0}60%,100%{background-position:-120% 0}}
+.pass-ready{display:flex;justify-content:center;margin-top:12px}
+.pass-ready span{background:linear-gradient(180deg,#ffe08a,#f5c451);color:#4a2a00;font-size:12px;font-weight:800;padding:5px 14px;border-radius:999px;box-shadow:0 4px 12px -4px rgba(0,0,0,.4)}
+.pass.mini .stamp.f::after{width:13px;height:13px;font-size:8px}
+@media (prefers-reduced-motion:reduce){.stamp.g,.pass.full::after,.stamp.pop{animation:none}}
