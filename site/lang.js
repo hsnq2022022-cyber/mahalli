@@ -1,4 +1,4 @@
-/* MAHALLI language layer: exactly two languages (ar, en).
+/* MAHLI language layer: exactly two languages (ar, en).
    - t(key, params)  translate; tl(key) lazy variant for module-level constants
    - first visit: country-level IP lookup (privacy-minimal) -> browser language -> English
    - an explicit choice (the selector) is stored and always wins afterwards */

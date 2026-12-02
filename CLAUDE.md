@@ -19,7 +19,7 @@ Digital loyalty cards (stamps or points) for local shops. The customer needs **n
 
 ## Rules for UI text (i18n)
 - Exactly two languages: `ar` (Iraqi wording) and `en`. **Never hardcode user-facing text in `app.js`**: add the key to BOTH `i18n-ar.js` and `i18n-en.js` and use `t('key', {p0: value})` (`tl('key')` for module-level constants). Keep `{pN}` placeholders identical in both files.
-- Arabic vocabulary is fixed: زبون/زبائن (not عميل), ماكو, هسه, تكدر, شلون. Brand: محلي / MAHALLI. Demo shop: قهوة ميلانو / Milano Coffee.
+- Arabic vocabulary is fixed: زبون/زبائن (not عميل), ماكو, هسه, تكدر, شلون. Brand: محلي / MAHLI. Demo shop: قهوة ميلانو / Milano Coffee.
 - Do not name a local variable `t` (it shadows the translate function). Layout must work in RTL and LTR: use logical CSS properties.
 - `i18n-*.js` are edited by hand now (the header comment mentions the old generator; ignore it).
 

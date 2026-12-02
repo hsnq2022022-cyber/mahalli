@@ -1,5 +1,5 @@
 /* ============================================================
-   محلي — MAHALLI · Merchant web app + customer join page
+   محلي — MAHLI · Merchant web app + customer join page
    Single-file SPA, hash routing, localStorage persistence.
    NOTE: data is stored locally in the browser until the
    Supabase backend is connected.
@@ -177,7 +177,7 @@ function topbar(title,{back,sub,actions='',lang=false}={}){
     ${back?`<a class="icon-btn" href="${back}" aria-label="${t('topbar.1')}">${icon('back')}</a>`:''}
     <h1>${title}${sub?`<span class="sub">${sub}</span>`:''}</h1>${actions}${lang?langToggleHTML():''}</header>`;
 }
-const brandHTML = (small=true)=>`<div class="brand"><img class="logo-full" src="assets/logo-full.png" alt="${t('brandHTML.2')} MAHALLI"></div>`;
+const brandHTML = (small=true)=>`<div class="brand"><img class="logo-full" src="assets/logo-full.png" alt="${t('brandHTML.2')} MAHLI"></div>`;
 
 function bindCounters(root){
   $$('[data-max]',root).forEach(inp=>{

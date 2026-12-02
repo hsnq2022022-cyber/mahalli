@@ -1,5 +1,5 @@
 /* ============================================================
-   محلي — MAHALLI  ·  Design tokens
+   محلي — MAHLI  ·  Design tokens
    ياقوت أزرق للخلفيات · أزرق جليدي للنصوص
    ============================================================ */
 :root{
@@ -542,6 +542,6 @@ html[lang=ar] .legal article[lang=en],html[lang=en] .legal article[lang=ar]{disp
 .pass.mini .stamp.f::after{width:13px;height:13px;font-size:8px}
 @media (prefers-reduced-motion:reduce){.stamp.g,.pass.full::after,.stamp.pop{animation:none}}
 
-/* brand: the full MAHALLI logo (icon + both names), never cropped */
+/* brand: the full MAHLI logo (icon + both names), never cropped */
 .logo-full{display:block;height:68px;width:auto}
 @media (max-width:380px){.brand .logo-full{height:52px}}

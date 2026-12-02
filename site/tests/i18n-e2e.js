@@ -14,7 +14,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const AR_LETTERS = /[ء-غف-ي]/;
 const NATIVE_LANG_NAMES = /العربية|عربي/g;                       // a language is always written in its own script
 // Latin words that are legitimately part of an Arabic screen (brands, codes, technical identifiers)
-const LATIN_OK = new Set(['MAHALLI', 'milano' /* demo shop code */, 'Google', 'Wallet', 'QR', 'WhatsApp', 'Chrome', 'JPG', 'PNG', 'English', 'RRGGBB', 'Add', 'to', 'M', 'IQD', 'SAR', 'AED',
+const LATIN_OK = new Set(['MAHALLI', 'MAHLI', 'milano' /* demo shop code */, 'Google', 'Wallet', 'QR', 'WhatsApp', 'Chrome', 'JPG', 'PNG', 'English', 'RRGGBB', 'Add', 'to', 'M', 'IQD', 'SAR', 'AED',
   'KWD', 'QAR', 'BHD', 'OMR', 'JOD', 'LBP', 'SYP', 'ILS', 'EGP', 'LYD', 'TND', 'DZD', 'MAD', 'SDG', 'YER', 'TRY', 'GBP', 'USD', 'CAD', 'EUR', 'SEK', 'NOK', 'DKK',
   'CHF', 'AUD', 'NZD', 'MYR', 'you', 'example', 'com', 'goo', 'gl', 'maps', 'google', 'https', 'Asia', 'Europe', 'Africa', 'America', 'Australia', 'Pacific',
   'Baghdad', 'Riyadh', 'Dubai', 'Kuwait', 'Qatar', 'Bahrain', 'Muscat', 'Amman', 'Beirut', 'Damascus', 'Hebron', 'Cairo', 'Tripoli', 'Tunis', 'Algiers',

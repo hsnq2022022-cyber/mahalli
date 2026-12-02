@@ -1,4 +1,4 @@
-/* MAHALLI Arabic (Iraqi) messages. Keys are referenced from app.js through t('key'). Generated from the reviewed dictionaries; keep both files in sync (see tests/i18n-check.js). */
+/* MAHLI Arabic (Iraqi) messages. Keys are referenced from app.js through t('key'). Generated from the reviewed dictionaries; keep both files in sync (see tests/i18n-check.js). */
 (window.MAHALLI_MSG=window.MAHALLI_MSG||{}).ar={
 "CONFIG.1":"محلي",
 "BUSINESS_TYPES.1":"مقهى",
