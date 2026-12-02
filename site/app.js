@@ -775,7 +775,7 @@ route('app/customers',(q)=>{
   const filters=[['all',t('r_app_customers.1'),()=>true],['near',t('r_app_customers.2'),SEGMENT_TEMPLATES[2].test],['reward',t('r_app_customers.3'),SEGMENT_TEMPLATES[3].test],['drifting',t('r_app_customers.4'),c=>daysSince(c.lastVisit)>21],['new',t('r_app_customers.5'),SEGMENT_TEMPLATES[5].test]];
   let f=q.get('f')||'all', term='';
   return {html:`<div class="view">
-    ${topbar(t('r_app_customers.6'),{sub:`${fmt(S.customers.length)} ${t('r_app_customers.7')}`,actions:`<button class="icon-btn" id="qrBtn" aria-label="${t('r_app_customers.8')}">${icon('qr')}</button><button class="icon-btn" id="addBtn" aria-label="${t('r_app_customers.9')}">${icon('userplus')}</button>`})}
+    ${topbar(t('r_app_customers.6'),{sub:`${fmt(S.customers.length)} ${t('r_app_customers.7')}`,actions:`<button class="icon-btn" id="qrBtn" aria-label="${t('r_app_customers.8')}">${icon('qr')}</button><button class="icon-btn" id="expBtn" aria-label="${t('r_app_customers.exp')}">${icon('send')}</button><button class="icon-btn" id="addBtn" aria-label="${t('r_app_customers.9')}">${icon('userplus')}</button>`})}
     <div class="body with-tabs">
       <div class="search">${icon('search')}<input class="input" id="q" placeholder="${t('r_app_customers.10')}"></div>
       <div class="chips" id="chips"></div>
@@ -796,6 +796,7 @@ route('app/customers',(q)=>{
     $('#q',root).oninput=e=>{term=e.target.value.trim().toLowerCase();draw();};
     $('#list',root).onclick=e=>{const b=e.target.closest('[data-c]'); if(b) customerSheet(S.customers.find(c=>c.id===b.dataset.c), draw);};
     $('#addBtn',root).onclick=()=>addCustomerSheet(draw);
+    $('#expBtn',root).onclick=exportCustomersCSV;
     $('#qrBtn',root).onclick=showJoinQR;
     draw();
   }};
@@ -852,8 +853,37 @@ function customerSheet(c,after){
       <div class="li"><span class="ic">${icon('phone')}</span><span class="tx"><b class="ltr align-s">${country(c.cc).dial} ${esc(c.phone)}</b><span>${t('customerSheet.10')} ${relTime(c.joined)} · ${c.source==='qr'?t('customerSheet.5'):t('customerSheet.6')}</span></span></div>
       ${hist.map(e=>`<div class="li"><span class="ic">${icon(e.kind==='redeem'?'gift':e.kind==='join'?'userplus':'sparkle')}</span><span class="tx"><b>${label[e.kind]}${e.kind==='earn'&&e.amount>1?' '+fmt(e.amount):''}</b><span>${relTime(e.at)}</span></span></div>`).join('')}
     </div>`,
-    `<button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
-    sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after); });
+    `<button class="btn btn-ghost" id="edt">${icon('edit')} ${t('customerSheet.edit')}</button><button class="btn btn-ghost" id="del">${icon('trash')} ${t('customerSheet.del')}</button><button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
+    sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after);
+      $('#edt',sh).onclick=()=>editCustomerSheet(c,after); $('#del',sh).onclick=()=>deleteCustomerSheet(c,after); });
+}
+function editCustomerSheet(c,after){
+  openSheet(t('customerSheet.edit'),`<form id="ef" class="stack"><div class="grid-2">
+      <div class="field"><label>${t('r_join.17')}</label><input class="input" name="first" required maxlength="30" value="${esc(c.first)}"></div>
+      <div class="field"><label>${t('r_join.18')}</label><input class="input" name="last" maxlength="30" value="${esc(c.last)}"></div></div>
+    <button class="btn btn-primary btn-block" type="submit">${t('customerSheet.save')}</button></form>`,'',
+    sh=>{ $('#ef',sh).onsubmit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), first=fd.get('first').trim(), last=(fd.get('last')||'').trim();
+      if(!first) return;
+      try{
+        if(isCloud()){ const {error}=await SB.rpc('update_customer',{p_customer:c.id,p_first:first,p_last:last,p_birthday:c.birthday||null}); if(error) throw error; }
+        c.first=first; c.last=last; if(!isCloud()) save();
+        closeSheet(); toast(t('customerSheet.saved')); if(after) after();
+      }catch(err){ toast(errMsg(err)); } }; });
+}
+function deleteCustomerSheet(c,after){
+  openSheet(t('customerSheet.del'),`<div class="empty" style="padding:8px"><div class="ic">${icon('trash')}</div><b>${esc(fullName(c))}</b><span>${t('customerSheet.delq')}</span></div>`,
+    `<button class="btn btn-ghost" data-close-sheet>${t('customerSheet.cancel')}</button><button class="btn btn-primary" id="yes">${t('customerSheet.del')}</button>`,
+    sh=>{ $('#yes',sh).onclick=async()=>{ try{
+      if(isCloud()){ const {error}=await SB.rpc('delete_customer',{p_customer:c.id}); if(error) throw error; }
+      S.customers=S.customers.filter(x=>x.id!==c.id); S.events=S.events.filter(e=>e.cid!==c.id); if(!isCloud()) save();
+      closeSheet(); toast(t('customerSheet.deleted')); if(after) after();
+    }catch(err){ toast(errMsg(err)); } }; });
+}
+function exportCustomersCSV(){
+  const cell=v=>{ let x=String(v??''); if(/^[=+\-@\t\r]/.test(x)) x="'"+x; return '"'+x.replace(/"/g,'""')+'"'; };   // quotes + spreadsheet-formula guard
+  const rows=[['first_name','last_name','phone','country','balance','rewards','redeemed','joined','last_visit']].concat(S.customers.map(c=>[c.first,c.last,(country(c.cc).dial||'')+c.phone,c.cc,c.balance,c.rewards,c.redeemed,new Date(c.joined).toISOString(),c.lastVisit?new Date(c.lastVisit).toISOString():'']));
+  const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='customers.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
 /* ---------- App: Scan (cashier tool) ---------- */

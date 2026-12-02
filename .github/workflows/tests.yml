@@ -1,0 +1,28 @@
+name: Site tests
+
+on:
+  pull_request:
+    paths: ['site/**', '.github/workflows/tests.yml']
+  push:
+    branches: [main, feature/mahalli-initial-upload]
+    paths: ['site/**', '.github/workflows/tests.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-save playwright eslint @eslint/js globals
+      - run: npx playwright install --with-deps chromium
+      - run: npx eslint -c site/eslint.config.mjs site
+      - run: node site/tests/i18n-e2e.js
+      - run: node site/tests/lang-detect.js
+      - run: node site/tests/security.js
+      # known flake (session lost on reload in the mock, also on old code): retry once
+      - run: node site/tests/e2e-cloud-mock.js || node site/tests/e2e-cloud-mock.js

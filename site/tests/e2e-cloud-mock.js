@@ -18,6 +18,8 @@ const pub=b=>{ if(!b) return null; const p=db.programs.find(x=>x.business_id===b
   return {name:b.name,slug:b.slug,country:b.country,currency:b.currency,program:{type:p.type,required:p.required,reward_type:p.reward_type,reward_value:p.reward_value,reward_name:p.reward_name},design:{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo_url:d.logo_url}}; };
 const rpc={
   add_customer:a=>{ const c={id:uuid(),business_id:a.p_business,code:'M-'+crypto.randomBytes(5).toString('hex').toUpperCase(),first_name:a.p_first,last_name:a.p_last,phone:a.p_phone,phone_cc:a.p_cc,email:a.p_email||'',birthday:a.p_birthday,gender:a.p_gender,balance:0,earned:0,rewards:0,redeemed:0,source:'manual',joined_at:new Date().toISOString(),last_visit:null}; db.customers.push(c); return c; },
+  update_customer:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); if(!c) throw new Error('not allowed'); c.first_name=a.p_first; c.last_name=a.p_last; return c; },
+  delete_customer:a=>{ db.customers=db.customers.filter(x=>x.id!==a.p_customer); return null; },
   earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
   redeem:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); c.rewards--; c.redeemed++; return c; },
   public_program:a=>pub(bizOf(a.p_slug)),
@@ -56,7 +58,7 @@ const rpc={
   });
   const base='file://'+path.resolve(__dirname,'../index.html');
   const shot=async n=>{ await p.waitForTimeout(500); await (process.env.MOBILE?p:p.locator('#device')).screenshot({path:`${SP}/c-${n}.png`}); };
-  const step=async(name,fn)=>{ try{ await fn(); console.log('ok   ',name); }catch(e){ console.log('FAIL ',name,'-',e.message.split('\n')[0]); await shot('fail-'+name.replace(/\W+/g,'_')); throw e; } };
+  const step=async(name,fn)=>{ try{ await fn(); console.log('ok   ',name); }catch(e){ process.exitCode=1; console.log('FAIL ',name,'-',e.message.split('\n')[0]); await shot('fail-'+name.replace(/\W+/g,'_')); throw e; } };
   try{
   await step('signup',async()=>{ await p.goto(base+'#/auth'); await p.fill('#a_name','حسين'); await p.fill('#a_biz','Milano Coffee'); await p.fill('#a_email','h@test.co'); await p.fill('#a_pw','password1'); await p.check('input[type=checkbox]'); await p.click('button[type=submit]'); await p.waitForSelector('.type-grid'); });
   await step('onboarding',async()=>{ await p.click('.type-tile >> nth=0'); await p.click('#next'); await p.click('#next'); await p.click('.palettes button >> nth=1'); await p.click('#done'); await p.waitForSelector('.kpis'); await shot('home'); });
@@ -107,6 +109,12 @@ const rpc={
   await step('anonymous join page',async()=>{ await p.evaluate(()=>localStorage.clear()); await p.goto(base+'#/join/'+slug+'?new=1'); await p.waitForSelector('#jf'); await shot('join'); await p.fill('[name=first]','Omar'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.check('#jf input[type=checkbox]'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); await shot('card'); });
   await step('wallet button (not configured)',async()=>{ await p.click('#gw'); await p.waitForSelector('text=not live yet'); });
   await step('login existing',async()=>{ await p.goto(base+'#/join/'+slug+'?new=1'); await p.click('[data-seg=jmode] >> text=I have a card'); await p.fill('[name=phone]','7803334444'); await p.fill('[name=password]','secret12'); await p.click('#jf button[type=submit]'); await p.waitForSelector('#gw'); });
+  await step('customer edit, export CSV, delete',async()=>{ await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
+    const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#expBtn')]); const fs=require('fs'); const csv=fs.readFileSync(await dl.path(),'utf8'); if(!/first_name/.test(csv)||!/Sara/.test(csv)) throw new Error('csv content: '+csv.slice(0,120));
+    await p.click('#list .li >> nth=0'); await p.click('#edt'); await p.fill('#ef [name=first]','Zainab'); await p.click('#ef button[type=submit]'); await p.waitForSelector('text=Zainab');
+    if(!db.customers.some(c=>c.first_name==='Zainab')) throw new Error('edit not sent');
+    const n=db.customers.length; await p.click('#list .li >> nth=0'); await p.click('#del'); await p.click('#yes'); await p.waitForTimeout(500);
+    if(db.customers.length!==n-1) throw new Error('delete not sent'); });
   }catch(e){}
   const bz=db.businesses[0]||{}, pr=db.programs[0]||{}, br=db.branches[0]||{};
   console.log('--- fake-DB state ---');
@@ -115,6 +123,6 @@ const rpc={
   console.log('branch:',br.name,'lat/lng',br.lat,br.lng,'nearby',br.nearby);
   console.log('customers:',db.customers.map(c=>c.first_name+' bal='+c.balance+' src='+c.source).join(', '));
   console.log('campaigns recorded (should be 0, wallet off):',db.campaigns.length);
-  console.log('JS errors:',JSON.stringify(errs));
+  console.log('JS errors:',JSON.stringify(errs)); if(errs.length) process.exitCode=1;
   await b.close();
 })();
