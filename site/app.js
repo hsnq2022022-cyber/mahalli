@@ -214,7 +214,7 @@ const ERR_MAP = [
   [/email not confirmed/i,tl('ERR_MAP.2')],
   [/already registered|already been registered/i,tl('ERR_MAP.3')],
   [/password should be|weak password|at least \d+ char/i,tl('ERR_MAP.4')],
-  [/rate limit|too many/i,tl('ERR_MAP.5')],
+  [/rate limit|rate_limited|too many/i,tl('ERR_MAP.5')],
   [/program is not active/i,tl('ERR_MAP.6')],
   [/no reward available/i,tl('ERR_MAP.7')],
   [/program not found/i,tl('ERR_MAP.8')],
@@ -1293,7 +1293,7 @@ route('app/designer',()=>{
       $('#bname',P)&&($('#bname',P).oninput=e=>{ S.business.name=e.target.value; save(); pv(); });
       $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; resizeImage(f,256).then(async url=>{
         if(isCloud()){ const blob=dataUrlToBlob(url); const path=`${S.business.id}/logo-${Date.now()}.png`;
-          const {error}=await SB.storage.from('logos').upload(path,blob,{contentType:'image/png',upsert:true}); if(error) throw error;
+          const {error}=await SB.storage.from('logos').upload(path,blob,{contentType:'image/png',upsert:false}); if(error) throw error;
           url=SB.storage.from('logos').getPublicUrl(path).data.publicUrl; }
         d.logo=url; commit(); drawPanel(); }).catch(e=>toast(errMsg(e))); });
     };
