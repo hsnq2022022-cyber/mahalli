@@ -1539,7 +1539,7 @@ route('join/done',(q,slug)=>({html:loadingView(),async mount(root){
     const card=code?await fetchCard(code):null;
     if(!root.isConnected) return;
     if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.1'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
-    const {b,d,p}=card.pub;
+    const {b}=card.pub;
     const offered=applyShopLang(b);
     if(b.slug!==slug){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.3'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
     document.title=`${t('r_join_done.4')} ${b.name}`;
