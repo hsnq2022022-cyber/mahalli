@@ -1,0 +1,5 @@
+\set n random(1,100000)
+begin;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000e1","role":"authenticated"}', true);
+select public.earn(cid, 1) from lt_codes where n = :n;
+commit;

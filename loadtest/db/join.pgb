@@ -1,0 +1,3 @@
+\set b random(2,500)
+\set n random(1,2000000000)
+select public.join_program('lt-' || :b, 'Load', 'User', (8000000000 + :n)::text, 'IQ', null, 'password12');

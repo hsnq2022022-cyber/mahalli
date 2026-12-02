@@ -2,41 +2,68 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://kaenadpxynaovsibnjfg.supabase.co; connect-src 'self' https://kaenadpxynaovsibnjfg.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://kaenadpxynaovsibnjfg.supabase.co; connect-src 'self' https://kaenadpxynaovsibnjfg.supabase.co https://api.country.is https://get.geojs.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0F52BA">
-<title>سياسة الخصوصية — محلي</title>
-<meta name="description" content="سياسة الخصوصية لمنصة محلي لبطاقات الولاء داخل Google Wallet.">
+<title>MAHALLI</title>
 <link rel="icon" href="icon-512.png">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body class="legal-page">
+<body class="legal-page" data-page="privacy">
 <main class="legal">
-  <a class="brand" href="index.html"><div class="mark">م</div><div><b>محلي</b><small>MAHALLI</small></div></a>
-  <h1 class="h-xl">سياسة الخصوصية</h1>
-  <article class="prose">
-    <p class="small muted">آخر تحديث: ديسمبر 2026</p>
-    <p>توضح هذه السياسة كيف تجمع منصة «محلي» البيانات وتستخدمها عند استخدام التجّار للوحة التحكم، وعند انضمام العملاء لبرامج الولاء.</p>
-  <h2>البيانات التي نجمعها</h2>
-  <ul><li><b>من العملاء:</b> الاسم، رقم الجوال، وبشكل اختياري تاريخ الميلاد والجنس والبريد الإلكتروني.</li>
-  <li><b>نشاط الولاء:</b> الأختام أو النقاط المكتسبة، المكافآت المستبدلة، وتواريخ الزيارات.</li>
+  <div class="legal-head">
+    <a class="brand" href="index.html"><div class="mark" data-t="brandHTML.1">م</div><div><b data-t="brandHTML.2">محلي</b></div></a>
+    <span id="langslot"></span>
+  </div>
+  <article class="prose" lang="ar" dir="rtl">
+    <h1 class="h-xl">سياسة الخصوصية</h1>
+    <p>توضّح هذي السياسة شلون تجمع منصة «محلي» البيانات وتستخدمها لما يستخدم التجّار لوحة التحكم، ولما ينضم الزبائن لبرامج الولاء.</p>
+  <h2>البيانات اللي نجمعها</h2>
+  <ul><li><b>من الزبائن:</b> الاسم، رقم الجوال، وبشكل اختياري تاريخ الميلاد والجنس والإيميل.</li>
+  <li><b>نشاط الولاء:</b> الأختام أو النقاط المجمّعة، المكافآت المستبدلة، وتواريخ الزيارات.</li>
   <li><b>من التجّار:</b> اسم النشاط، بيانات الفروع، بيانات أعضاء الفريق، وإعدادات البرنامج.</li></ul>
-  <h2>كيف نستخدمها</h2>
-  <ul><li>إصدار بطاقة الولاء وتحديثها داخل Google Wallet.</li><li>تعرّف الكاشير على العميل وإضافة الأختام والمكافآت.</li>
-  <li>إرسال إشعارات البرنامج التي يرسلها التاجر على البطاقة، وإشعارات القرب من الفروع.</li><li>تقارير مجمّعة للتاجر عن أداء برنامجه.</li></ul>
+  <h2>شلون نستخدمها</h2>
+  <ul><li>إصدار بطاقة الولاء وتحديثها داخل Google Wallet.</li><li>تعرّف الكاشير على الزبون وإضافة الأختام والمكافآت.</li>
+  <li>إرسال إشعارات البرنامج اللي يرسلها التاجر على البطاقة، وإشعارات القرب من الفروع.</li><li>تقارير مجمّعة للتاجر عن أداء برنامجه.</li></ul>
   <h2>Google Wallet</h2>
-  <p>عند إضافة البطاقة إلى Google Wallet تُرسل بيانات البطاقة (اسم البرنامج، الرصيد، رمز العضوية، اسمك المختصر) إلى Google لعرضها في محفظتك، وفق سياسة خصوصية Google.</p>
+  <p>لما تنضاف البطاقة إلى Google Wallet تنرسل بيانات البطاقة (اسم البرنامج، الرصيد، رمز العضوية، اسمك المختصر) إلى Google حتى تنعرض بمحفظتك، حسب سياسة خصوصية Google.</p>
+  <h2>اللغة وتحديد الدولة</h2><p>لما تفتح الموقع أول مرة، نرسل طلباً لخدمة خارجية لتحديد الدولة (api.country.is أو get.geojs.io) حتى نعرض اللغة المناسبة. هذي الخدمة تشوف عنوان الاتصال (IP) مثل أي موقع تزوره، ونحن نقرا منها رمز الدولة بس. ما نحفظ العنوان أبداً، ونحفظ بجهازك اللغة المقترحة بس. وإذا اخترت اللغة بنفسك ما نسوّي أي طلب.</p>
   <h2>المشاركة</h2>
-  <p>لا نبيع بياناتك. تُتاح بيانات العميل فقط للتاجر الذي انضم لبرنامجه، ولمزوّدي الخدمة الذين نحتاجهم للتشغيل (الاستضافة و Google Wallet).</p>
+  <p>ما نبيع بياناتك. بيانات الزبون تنتاح بس للتاجر اللي انضم لبرنامجه، ولمزوّدي الخدمة اللي نحتاجهم للتشغيل (الاستضافة و Google Wallet).</p>
   <h2>الاحتفاظ والحذف</h2>
-  <p>نحتفظ بالبيانات طالما العضوية فعّالة. يمكنك طلب حذف عضويتك وبياناتك في أي وقت بالتواصل معنا أو مع المحل، وتُحذف البطاقة من محفظتك.</p>
+  <p>نحتفظ بالبيانات طول ما العضوية فعّالة. تكدر تطلب حذف عضويتك وبياناتك بأي وقت من خلال التواصل وياناً أو ويا المحل، وتنحذف البطاقة من محفظتك.</p>
   <h2>الأمان</h2><p>نستخدم اتصالات مشفّرة وصلاحيات وصول محددة لكل تاجر وموظف.</p>
-  <h2>تواصل معنا</h2><p>لأي سؤال أو طلب: <a class="link ltr" data-mail href="#"></a></p>
+  <h2>تواصل وياتنا</h2><p>لأي سؤال أو طلب: <a class="link ltr" data-mail href="#"></a></p>
   </article>
-  <nav class="legal-nav"><a href="privacy.html">سياسة الخصوصية</a><a href="terms.html">الشروط والأحكام</a><a href="index.html">الصفحة الرئيسية</a></nav>
+  <article class="prose" lang="en" dir="ltr">
+    <h1 class="h-xl">Privacy policy</h1>
+    <p>This policy explains how the MAHALLI platform collects and uses data when merchants use the dashboard and when customers join loyalty programs.</p>
+  <h2>The data we collect</h2>
+  <ul><li><b>From customers:</b> Name, phone number and, optionally, birthday, gender and email.</li>
+  <li><b>Loyalty activity:</b> Stamps or points earned, rewards redeemed and visit dates.</li>
+  <li><b>From merchants:</b> Business name, branch details, team member details and program settings.</li></ul>
+  <h2>How we use it</h2>
+  <ul><li>Issuing and updating the loyalty card inside Google Wallet.</li><li>Letting the cashier identify the customer and add stamps and rewards.</li>
+  <li>Sending the program notifications the merchant sends to the card, and nearby alerts for branches.</li><li>Aggregated reports for the merchant about the performance of their program.</li></ul>
+  <h2>Google Wallet</h2>
+  <p>When the card is added to Google Wallet, the card data (program name, balance, member code, your short name) is sent to Google so it can be shown in your wallet, under the privacy policy of Google.</p>
+  <h2>Language and country detection</h2><p>The first time you open the site, we send a request to an external service that detects the country (api.country.is or get.geojs.io) so we can show the right language. That service sees your connection address (IP) like any site you visit; we only read the country code from it. We never store the address; only the suggested language is kept on your device. If you choose a language yourself, no request is made.</p>
+  <h2>Sharing</h2>
+  <p>We do not sell your data. A customer’s data is only available to the merchant whose program they joined and to the service providers we need to operate (hosting and Google Wallet).</p>
+  <h2>Retention and deletion</h2>
+  <p>We keep the data for as long as the membership is active. You can ask for your membership and data to be deleted at any time by contacting us or the shop, and the card is removed from your wallet.</p>
+  <h2>Security</h2><p>We use encrypted connections and access permissions specific to each merchant and employee.</p>
+  <h2>Contact us</h2><p>For any question or request: <a class="link ltr" data-mail href="#"></a></p>
+  </article>
+  <nav class="legal-nav"><a href="privacy.html" data-t="r_landing.40">Privacy policy</a><a href="terms.html" data-t="r_landing.41">Terms</a><a href="index.html" data-t="unavailableView.1">Home</a></nav>
 </main>
+<script src="security.js"></script>
 <script src="config.js"></script>
+<script src="i18n-ar.js"></script>
+<script src="i18n-en.js"></script>
+<script src="lang.js"></script>
 <script src="legal.js"></script>
 </body>
 </html>
