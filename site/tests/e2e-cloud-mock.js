@@ -35,6 +35,19 @@ const rpc={
 };
 (async()=>{
   const b=await chromium.launch(); const ctx=await b.newContext({locale:'en-US',viewport:process.env.MOBILE?{width:390,height:844}:{width:1280,height:900}}); await ctx.addInitScript(()=>localStorage.setItem('mahalli:lang','en')); const p=await ctx.newPage();
+  // fake Supabase Realtime (Phoenix vsn 2.0.0: [join_ref, ref, topic, event, payload])
+  let rt=null;
+  await ctx.routeWebSocket(/\/realtime\/v1\/websocket/, ws=>{
+    ws.onMessage(msg=>{ let m; try{ m=JSON.parse(String(msg)); }catch(e){ return; } if(!Array.isArray(m)) return;
+      const [jr,ref,topic,event,payload]=m;
+      if(event==='phx_join'){ const pc=((payload&&payload.config&&payload.config.postgres_changes)||[]).map((c,i)=>({...c,id:7000+i}));
+        if(pc.length) rt={ws,jr,topic,pc}; ws.send(JSON.stringify([jr,ref,topic,'phx_reply',{status:'ok',response:{postgres_changes:pc}}])); }
+      else if(event==='heartbeat') ws.send(JSON.stringify([null,ref,'phoenix','phx_reply',{status:'ok',response:{}}]));
+      else if(ref) ws.send(JSON.stringify([jr,ref,topic,'phx_reply',{status:'ok',response:{}}])); });
+  });
+  const rtPush=(table,type,record)=>{ if(!rt) throw new Error('realtime not joined');
+    const ids=rt.pc.filter(c=>c.table===table&&(c.event===type||c.event==='*')).map(c=>c.id);
+    rt.ws.send(JSON.stringify([rt.jr,null,rt.topic,'postgres_changes',{ids,data:{schema:'public',table,commit_timestamp:new Date().toISOString(),type,columns:[],record,old_record:{},errors:null}}])); };
   let stored=null; const errs=[]; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
   p.on('console',m=>{ if(m.type()==='error'&&!/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await ctx.route(/supabase\.co/,async route=>{
@@ -80,6 +93,23 @@ const rpc={
   await step('add branch w/ coords',async()=>{ await p.goto(base+'#/app/branches'); await p.click('#add'); await p.fill('[name=name]','Karrada'); await p.fill('[name=maps]','https://www.google.com/maps/@33.3,44.4,17z'); await p.click('#save'); await p.waitForTimeout(900); });
   await step('add customer (rpc)',async()=>{ await p.goto(base+'#/app/customers'); await p.click('#addBtn'); await shot('addcust-open'); await p.fill('[name=first]','Sara'); await p.fill('[name=phone]','7801112222'); await p.fill('[name=last]','Ali'); await shot('addcust-filled'); await p.click('#save'); await p.waitForSelector('text=Send the card to the customer'); await shot('addcust-sent'); await p.keyboard.press('Escape'); });
   await step('stamp (rpc earn)',async()=>{ await p.click('#list .li >> nth=0'); await p.click('#stamp'); await p.click('#go'); await p.waitForSelector('text=Added'); await shot('stamped'); await p.keyboard.press('Escape'); });
+  await step('live sync: QR sign-up and stamps from another device appear without reload, no duplicates',async()=>{
+    await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
+    for(let i=0;i<40&&!rt;i++) await p.waitForTimeout(100);
+    const bid=db.businesses[0].id, now=new Date().toISOString(), id=uuid();
+    const row={id,business_id:bid,code:'M-RT00000001',first_name:'Layla',last_name:'',phone:'7809998888',phone_cc:'IQ',email:'',birthday:null,gender:null,balance:0,earned:0,rewards:0,redeemed:0,source:'qr',joined_at:now,last_visit:null};
+    rtPush('customers','INSERT',row); rtPush('events','INSERT',{id:uuid(),business_id:bid,customer_id:id,kind:'join',amount:1,created_at:now});
+    await p.waitForSelector('#list >> text=Layla'); await p.waitForSelector('text=just joined');
+    rtPush('customers','UPDATE',{...row,balance:3,earned:3,last_visit:now});
+    await p.waitForFunction(()=>S.customers.find(c=>c.code==='M-RT00000001')?.balance===3);
+    // our own stamp comes back through realtime: it must replace the local copy, not add a second one
+    const before=await p.evaluate(()=>S.events.length);
+    const sara=await p.evaluate(()=>{ const c=S.customers.find(x=>x.first==='Sara'); S.events.push({id:'local-x',cid:c.id,kind:'earn',amount:1,at:Date.now(),local:true}); return c.id; });
+    const localsBefore=await p.evaluate(()=>S.events.filter(e=>e.local).length);
+    rtPush('events','INSERT',{id:uuid(),business_id:bid,customer_id:sara,kind:'earn',amount:1,created_at:new Date().toISOString()});
+    await p.waitForTimeout(400);
+    const after=await p.evaluate(()=>({n:S.events.length,local:S.events.filter(e=>e.local).length}));
+    if(after.n!==before+1||after.local!==localsBefore-1) throw new Error('duplicate or unmatched event: '+JSON.stringify({before,...after})); });
   await step('campaign (wallet off)',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','hello'); await p.click('#sendC'); await p.waitForSelector('text=requires Google Wallet to be activated first'); });
   await step('sync wait',async()=>{ await p.waitForTimeout(1200); });
   const slug=db.businesses[0].slug;

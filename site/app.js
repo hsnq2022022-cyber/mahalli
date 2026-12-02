@@ -337,6 +337,36 @@ async function fetchAll(make,max=100000,page=1000){
   }
   return {data:rows,error:null};
 }
+/* ---------- Live sync (Supabase Realtime) ----------
+   New QR sign-ups, stamps and redemptions made on any device show up on every open screen of the shop.
+   RLS (is_member) decides what each subscriber receives. */
+let rtChannel=null, rtTimer=null;
+function stopRealtime(){ if(rtChannel&&SB){ try{ SB.removeChannel(rtChannel); }catch(e){ /* already closed */ } } rtChannel=null; }
+function startRealtime(bid){
+  stopRealtime(); if(!SB||typeof SB.channel!=='function'||!window.WebSocket) return;
+  const changed=()=>{ clearTimeout(rtTimer); rtTimer=setTimeout(()=>window.dispatchEvent(new Event('mahalli:data')),150); };
+  const f='business_id=eq.'+bid;
+  const upsert=r=>{ const c=S.customers.find(x=>x.id===r.id); if(c){ Object.assign(c,mapCustomer(r)); return false; } S.customers.unshift(mapCustomer(r)); return true; };
+  rtChannel=SB.channel('biz-'+bid)
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'customers',filter:f},({new:r})=>{
+      if(upsert(r)&&r.source==='qr') toast(t('rt.joined',{p0:shortName(mapCustomer(r))})); changed(); })
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'customers',filter:f},({new:r})=>{ upsert(r); changed(); })
+    .on('postgres_changes',{event:'DELETE',schema:'public',table:'customers'},({old:r})=>{
+      if(r&&r.id&&S.customers.some(c=>c.id===r.id)){ S.customers=S.customers.filter(c=>c.id!==r.id); changed(); } })
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'events',filter:f},({new:r})=>{
+      if(S.events.some(e=>e.id===r.id)) return;
+      const at=ms(r.created_at), mine=S.events.find(e=>e.local&&e.cid===r.customer_id&&e.kind===r.kind&&Math.abs(e.at-at)<120000);
+      if(mine){ mine.id=r.id; mine.at=at; delete mine.local; } else S.events.push(mapEvent(r));
+      changed(); })
+    .subscribe();
+}
+// refresh what is on screen, but never while a sheet (a cashier action) is open
+window.addEventListener('mahalli:data',()=>{
+  const layer=$('#sheetLayer'); if(layer&&!layer.hidden) return;
+  const {key}=parse();
+  if(key==='app/customers'&&current&&typeof current.refresh==='function') current.refresh();
+  else if(key==='app/home') render();
+});
 async function loadCloud(user){
   S=freshState(); S.cloud=true;
   const meta=user.user_metadata||{};
@@ -386,6 +416,7 @@ async function loadCloud(user){
   };
   for(const [name,m] of Object.entries(COLS)) synced[name]=new Map(S[name].map(x=>[x.id,JSON.stringify(m.to(x))]));
   lastLoad=Date.now(); lastAuthUser=user;
+  startRealtime(bid);
   queueSync();   // pushes only what differs from the server (defaults filled in, inferred onboarding)
 }
 
@@ -481,7 +512,7 @@ async function addCustomer(data){
       p_cc:data.cc,p_email:data.email||'',p_birthday:data.birthday||null,p_gender:data.gender||null});
     if(error) throw error;
     const c=mapCustomer(r);
-    if(!S.customers.some(x=>x.id===c.id)){ S.customers.unshift(c); S.events.push({id:uid(),cid:c.id,kind:'join',at:c.joined}); }
+    if(!S.customers.some(x=>x.id===c.id)){ S.customers.unshift(c); S.events.push({id:uid(),cid:c.id,kind:'join',at:c.joined,local:true}); }
     return S.customers.find(x=>x.id===c.id);
   }
   const c={id:uid(),code:memberCode(),first:data.first.trim(),last:(data.last||'').trim(),phone:data.phone||'',cc:data.cc||S.business.country,
@@ -492,7 +523,7 @@ async function earn(c,amount=1){
   if(isCloud()){
     const before=c.rewards;
     const {data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount}); if(error) throw error;
-    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now()});
+    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now(),local:true});
     walletPush(c);
     return Math.max(0,c.rewards-before);
   }
@@ -505,7 +536,7 @@ async function earn(c,amount=1){
 async function redeem(c){
   if(isCloud()){
     const {data:r,error}=await SB.rpc('redeem',{p_customer:c.id}); if(error) throw error;
-    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); walletPush(c); return true;
+    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now(),local:true}); walletPush(c); return true;
   }
   if(c.rewards<1) return false;
   c.rewards--; c.redeemed++; S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); save(); return true;
@@ -864,6 +895,7 @@ route('app/customers',(q)=>{
         : `<div class="empty"><div class="ic">${icon('users')}</div><b>${S.customers.length?t('r_app_customers.13'):t('r_app_customers.14')}</b><span>${S.customers.length?t('r_app_customers.15'):t('r_app_customers.16')}</span>${S.customers.length?'':`<button class="btn btn-primary btn-sm" style="margin-top:8px" id="emptyAdd">${icon('plus')} ${t('r_app_customers.9')}</button>`}</div>`;
       $('#emptyAdd',root)&&($('#emptyAdd',root).onclick=addCustomerSheet);
     };
+    this.refresh=draw;
     $('#chips',root).onclick=e=>{const b=e.target.closest('.chip'); if(b){f=b.dataset.f;shown=100;draw();}};
     $('#q',root).oninput=e=>{term=e.target.value.trim().toLowerCase();shown=100;draw();};
     $('#list',root).onclick=e=>{ if(e.target.closest('#moreC')){ shown+=100; draw(); return; } const b=e.target.closest('[data-c]'); if(b) customerSheet(S.customers.find(c=>c.id===b.dataset.c), draw);};
@@ -1208,7 +1240,7 @@ route('app/more',()=>({html:`<div class="view">
     $('#qr',root).onclick=showJoinQR;
     $('#out',root).onclick=()=>openSheet(t('r_app_more.29'),`<p class="muted">${S.cloud?t('r_app_more.30'):t('r_app_more.31')}</p>`,
       t('r_app_more.32'),
-      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); try{ await SB.auth.signOut(); }catch(e){} } clearDeviceData(); S=freshState(); closeSheet(); go('#/'); }; });
+      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); stopRealtime(); try{ await SB.auth.signOut(); }catch(e){} } clearDeviceData(); S=freshState(); closeSheet(); go('#/'); }; });
   }}));
 
 /* ---------- App: Program ---------- */
@@ -1724,7 +1756,7 @@ async function boot(){
       $('#fatalOut',host).onclick=async()=>{ try{ await SB.auth.signOut(); }catch(_){} clearDeviceData(); S=freshState(); go('#/'); render(); };
       return;
     }
-    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); toast(t('boot.1')); go('#/auth'); } });
+    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ stopRealtime(); S=freshState(); toast(t('boot.1')); go('#/auth'); } });
   }
   render();
   // arrived through the password-reset email in the browser that asked for it (valid for one hour)

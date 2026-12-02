@@ -278,6 +278,7 @@
 "customerSheet.10":"Joined",
 "customerSheet.11":"Send card",
 "customerSheet.12":"Serve customer",
+"rt.joined":"{p0} just joined with the QR code",
 "ERR_MAP.plan":"Your account is not active. Open Subscription to request a free trial or renew.",
 "ERR_MAP.shop":"This shop is not accepting new members right now.",
 "plan.landingT":"Try MAHALLI for free",

@@ -20,7 +20,7 @@ const ok = (c, m) => { if (c) out.pass++; else out.fail.push(m); };
       ok(!/script-src[^;]*unsafe-(inline|eval)/.test(csp), `${f}: no unsafe-inline/eval for scripts`);
       ok(/object-src 'none'/.test(csp) && /base-uri 'self'/.test(csp) && /form-action 'self'/.test(csp), `${f}: object-src/base-uri/form-action hardening`);
       const connect = ((csp.match(/connect-src ([^;]+)/) || ['', ''])[1]).split(/\s+/);
-      const allowed = new Set(["'self'", 'https://kaenadpxynaovsibnjfg.supabase.co', 'https://api.country.is', 'https://get.geojs.io']);
+      const allowed = new Set(["'self'", 'https://kaenadpxynaovsibnjfg.supabase.co', 'wss://kaenadpxynaovsibnjfg.supabase.co', 'https://api.country.is', 'https://get.geojs.io']);
       ok(connect.every(c => allowed.has(c)), `${f}: unexpected connect-src host: ${connect.filter(c => !allowed.has(c))}`);
     }
     ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(h), `${f}: inline <script> found (blocked by CSP)`);
