@@ -8,6 +8,7 @@
 //   GOOGLE_WALLET_ISSUER_ID       e.g. 3388000000012345678
 //   GOOGLE_SERVICE_ACCOUNT_JSON   the full service-account key JSON (must be a Developer in Google Pay & Wallet Console)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { syncPendingCards } from './wallet_sync.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': new URL((Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr')).origin,
@@ -53,6 +54,7 @@ async function accessToken(sa: any): Promise<string> {
   const r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+    signal: AbortSignal.timeout(10_000),
   });
   const j = await r.json();
   if (!r.ok) throw new Error('google token: ' + JSON.stringify(j));
@@ -64,6 +66,7 @@ async function gfetch(sa: any, method: string, path: string, body?: unknown) {
   return fetch(`https://walletobjects.googleapis.com/walletobjects/v1/${path}`, {
     method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
   });
 }
 
@@ -198,23 +201,23 @@ Deno.serve(async (req) => {
           await admin.from('campaigns').update({ status: 'failed' }).eq('id', c.id);
         }
       }
-      // cards whose balance changed through server-side expiry (see _expire / wallet_dirty)
-      let refreshed = 0;
-      const { data: dirty } = await admin.rpc('claim_wallet_dirty', { p_limit: 200 });
-      const ids = (dirty ?? []).map((r: any) => (typeof r === 'string' ? r : r.claim_wallet_dirty ?? r.id)).filter(Boolean);
-      if (ids.length) {
-        const { data: custs } = await admin.from('customers').select('*').in('id', ids);
-        const bundles = new Map<string, any>();
-        for (const c of custs ?? []) {
-          try {
+      // cards whose balance changed (stamps, rewards, expiry): pending until Google confirms (see wallet_sync.ts)
+      const bundles = new Map<string, any>();
+      let sync;
+      try {
+        sync = await syncPendingCards({
+          claim: async (n) => { const { data, error } = await admin.rpc('claim_wallet_sync', { p_limit: n, p_lease_seconds: 120 }); if (error) throw error; return data ?? []; },
+          loadCustomer: async (id) => (await admin.from('customers').select('*').eq('id', id).maybeSingle()).data,
+          patch: async (c: any) => {
             if (!bundles.has(c.business_id)) bundles.set(c.business_id, await loadBusinessBundle(c.business_id));
             const obj = buildObject(c, bundles.get(c.business_id), await rewardExpiry(c.id));
-            const r = await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
-            if (r.ok) refreshed++;
-          } catch (e) { console.error(e); }
-        }
-      }
-      return json({ status: 'ok', processed: done, refreshed });
+            return await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
+          },
+          done: async (id, v, note) => { await admin.rpc('wallet_sync_done', { p_customer: id, p_version: v, p_note: note }); },
+          failed: async (id, why) => { await admin.rpc('wallet_sync_failed', { p_customer: id, p_error: why }); },
+        }, 100);
+      } catch (e) { console.error('wallet sync', e instanceof Error ? e.message : 'error'); sync = { error: 'sync_unavailable' }; }
+      return json({ status: 'ok', processed: done, wallet: sync });
     }
 
     const user = await requireUser(req);
@@ -226,8 +229,11 @@ Deno.serve(async (req) => {
       const bundle = await loadBusinessBundle(c.business_id);
       const obj = buildObject(c, bundle, await rewardExpiry(c.id));
       const r = await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
-      if (r.status === 404) return json({ status: 'not_in_wallet' });
-      if (!r.ok) return json({ error: 'google', detail: await r.text() }, 502);
+      const settle = (note: string | null) => c.wallet_version === undefined ? null
+        : admin.rpc('wallet_sync_done', { p_customer: c.id, p_version: c.wallet_version, p_note: note });
+      if (r.status === 404) { await settle('not_in_wallet'); return json({ status: 'not_in_wallet' }); }
+      if (!r.ok) return json({ error: 'google' }, 502);   // stays pending: the worker retries
+      await settle(null);
       return json({ status: 'updated' });
     }
 

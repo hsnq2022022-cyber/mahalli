@@ -11,3 +11,8 @@ No test framework is installed in this repository; the scripts below only need N
 | `node site/tools/build-legal.js` | Regenerates `privacy.html` / `terms.html` from the app's own messages |
 
 Lint: `npx eslint -c site/eslint.config.mjs site` (needs `eslint`, `@eslint/js` and `globals`).
+
+
+Database / Edge Function tests (local only):
+- `supabase/tests/loyalty_reliability.sh` - idempotency (incl. concurrent sessions), ledger, retention, Wallet sync leases/backoff, on a disposable local Postgres (see `loadtest/README.md`).
+- `deno test supabase/functions/wallet/wallet_sync_test.ts` - Wallet worker outcomes (success, HTTP error, timeout, 404, 403, version race).

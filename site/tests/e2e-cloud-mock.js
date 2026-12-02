@@ -48,7 +48,7 @@ const rpc={
   const rtPush=(table,type,record)=>{ if(!rt) throw new Error('realtime not joined');
     const ids=rt.pc.filter(c=>c.table===table&&(c.event===type||c.event==='*')).map(c=>c.id);
     rt.ws.send(JSON.stringify([rt.jr,null,rt.topic,'postgres_changes',{ids,data:{schema:'public',table,commit_timestamp:new Date().toISOString(),type,columns:[],record,old_record:{},errors:null}}])); };
-  let stored=null; const errs=[]; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
+  let stored=null; const errs=[]; const earnReqs=[]; let dropNextEarn=false; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
   p.on('console',m=>{ if(m.type()==='error'&&!/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await ctx.route(/supabase\.co/,async route=>{
     const req=route.request(), u=new URL(req.url()), m=req.method();
@@ -65,6 +65,7 @@ const rpc={
     if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
     if(path.endsWith('/rpc/claim_team_invite')){ const r=db.team_members.find(x=>x.invite_code&&x.invite_code===String(body.p_code).toUpperCase()&&!x.user_id);
       if(!r||!authUser) return route.fulfill(J({message:'invalid_invite',code:'P0001'},400)); r.user_id=authUser.id; r.invite_code=null; return route.fulfill(J(r.business_id)); }
+    if(path.endsWith('/rpc/earn')){ earnReqs.push(body.p_request_id||null); if(dropNextEarn){ dropNextEarn=false; return route.abort('failed'); } }
     if(path.startsWith('/rest/v1/rpc/')){ const fn=path.split('/').pop(); try{ return route.fulfill(J(rpc[fn](body))); }catch(e){ return route.fulfill(J({message:e.message,code:'P0001'},400)); } }
     if(path.startsWith('/rest/v1/')){ const t=path.split('/').pop(); const single=(req.headers()['accept']||'').includes('pgrst.object');
       if(m==='GET'){ const rows=filt(db[t],u.searchParams); return route.fulfill(J(single?(rows[0]||{}):rows)); }
@@ -110,6 +111,15 @@ const rpc={
     await p.waitForTimeout(400);
     const after=await p.evaluate(()=>({n:S.events.length,local:S.events.filter(e=>e.local).length}));
     if(after.n!==before+1||after.local!==localsBefore-1) throw new Error('duplicate or unmatched event: '+JSON.stringify({before,...after})); });
+  await step('stamp retried after a network failure reuses the same request_id (no double stamp)',async()=>{
+    await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
+    const n0=earnReqs.length; dropNextEarn=true;
+    await p.click('#list .li >> nth=0'); await p.click('#stamp'); await p.click('#go'); await p.waitForTimeout(600);
+    await p.click('#go'); await p.waitForTimeout(800);
+    const ids=earnReqs.slice(n0); if(ids.length!==2||!ids[0]||ids[0]!==ids[1]) throw new Error('request ids: '+JSON.stringify(ids));
+    await p.click('#go'); await p.waitForTimeout(600);
+    const third=earnReqs[earnReqs.length-1]; if(third===ids[0]) throw new Error('a new stamp reused the old request id');
+    await p.keyboard.press('Escape'); });
   await step('campaign (wallet off)',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','hello'); await p.click('#sendC'); await p.waitForSelector('text=requires Google Wallet to be activated first'); });
   await step('campaign over WhatsApp: one prefilled link per customer',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','Weekend offer');
     await p.click('#waC'); await p.waitForSelector('#waList a[href^="https://wa.me/964"]');

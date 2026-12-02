@@ -357,6 +357,7 @@ function startRealtime(bid){
     .on('postgres_changes',{event:'DELETE',schema:'public',table:'customers'},({old:r})=>{
       if(r&&r.id&&S.customers.some(c=>c.id===r.id)){ S.customers=S.customers.filter(c=>c.id!==r.id); changed(); } })
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'events',filter:f},({new:r})=>{
+      if(!['join','earn','redeem'].includes(r.kind)||!r.customer_id) return;
       if(S.events.some(e=>e.id===r.id)) return;
       const at=ms(r.created_at), mine=S.events.find(e=>e.local&&e.cid===r.customer_id&&e.kind===r.kind&&Math.abs(e.at-at)<120000);
       if(mine){ mine.id=r.id; mine.at=at; delete mine.local; } else S.events.push(mapEvent(r));
@@ -397,7 +398,7 @@ async function loadCloud(user){
   const [prog,des,br,tm,cu,ev,ca,sg]=await Promise.all([
     q('programs').maybeSingle(), q('card_designs').maybeSingle(), q('branches').order('created_at'), q('team_members').order('created_at'),
     fetchAll(o=>SB.from('customers').select('*',o).eq('business_id',bid).order('joined_at',{ascending:false}).order('id')),
-    fetchAll(o=>SB.from('events').select('*',o).eq('business_id',bid).order('created_at',{ascending:false}).order('id'),10000),
+    fetchAll(o=>SB.from('events').select('*',o).eq('business_id',bid).in('kind',['join','earn','redeem']).not('customer_id','is',null).order('created_at',{ascending:false}).order('id'),10000),
     q('campaigns').order('created_at'), q('segments').order('created_at')]);
   for(const r of [prog,des,br,tm,cu,ev,ca,sg]) if(r.error) throw r.error;
   Object.assign(S.business,{id:biz.id,name:biz.name,slug:biz.slug,type:biz.type,country:biz.country,currency:biz.currency,timezone:biz.timezone,defaultLang:biz.default_lang,langs:biz.langs});
@@ -525,10 +526,15 @@ async function addCustomer(data){
     email:data.email||'',birthday:data.birthday||'',gender:data.gender||'',balance:0,earned:0,rewards:0,redeemed:0,joined:Date.now(),lastVisit:null,source:data.source||'manual'};
   S.customers.unshift(c); S.events.push({id:uid(),cid:c.id,kind:'join',at:Date.now()}); save(); return c;
 }
+const pendingReq=new Map();   // action key -> request id still awaiting a definite answer
+const reqId=key=>{ if(!pendingReq.has(key)) pendingReq.set(key,uid()); return pendingReq.get(key); };
+const reqSettled=(key,err)=>{ if(!err||!/failed to fetch|networkerror|load failed|network request|timeout/i.test(String(err.message||err))) pendingReq.delete(key); };
 async function earn(c,amount=1){
   if(isCloud()){
     const before=c.rewards;
-    const {data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount}); if(error) throw error;
+    const key=`earn:${c.id}:${amount}`; let r, error;
+    try{ ({data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount,p_request_id:reqId(key)})); }catch(e){ error=e; }
+    reqSettled(key,error); if(error) throw error;
     Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now(),local:true});
     walletPush(c);
     return Math.max(0,c.rewards-before);
@@ -541,7 +547,9 @@ async function earn(c,amount=1){
 }
 async function redeem(c){
   if(isCloud()){
-    const {data:r,error}=await SB.rpc('redeem',{p_customer:c.id}); if(error) throw error;
+    const key=`redeem:${c.id}`; let r, error;
+    try{ ({data:r,error}=await SB.rpc('redeem',{p_customer:c.id,p_request_id:reqId(key)})); }catch(e){ error=e; }
+    reqSettled(key,error); if(error) throw error;
     Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now(),local:true}); walletPush(c); return true;
   }
   if(c.rewards<1) return false;
