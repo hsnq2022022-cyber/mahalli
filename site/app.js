@@ -1347,6 +1347,7 @@ route('app/program',()=>{
         <div class="stack-sm" id="rts">${rt('free_item',t('r_app_program.8'),t('r_app_program.9'))}${rt('percent',t('r_app_program.10'),t('r_app_program.11'))}${rt('fixed',t('r_app_program.12'),`${t('r_app_program.13')} 5,000 ${S.business.currency}`)}</div>
         <div class="field" id="rv" ${p.rewardType==='free_item'?'hidden':''}><label id="rvl">${p.rewardType==='percent'?t('r_app_program.14'):t('r_app_program.15')+S.business.currency+')'}</label><input class="input ltr" style="text-align:left" type="number" min="1" id="rvIn" value="${esc(p.rewardValue)}"></div>
         <div class="field"><div class="row-between"><label>${t('r_app_program.29')}</label>${counterOf(p.rewardName,32)}</div><input class="input" id="rname" data-max="32" maxlength="32" value="${esc(p.rewardName)}"><span class="hint">${t('r_app_program.30')}</span></div>
+        <p class="small" id="rvPrev" style="color:var(--ok);margin-top:-4px"></p>
       </div>
 
       <div class="card stack">
@@ -1368,6 +1369,15 @@ route('app/program',()=>{
     $('#inc',root).onclick=()=>step(1); $('#dec',root).onclick=()=>step(-1);
     $('#rts',root).onclick=e=>{ const b=e.target.closest('[data-rt]'); if(!b) return; $$('[data-rt]',root).forEach(x=>x.classList.toggle('on',x===b)); p.rewardType=b.dataset.rt;
       $('#rv',root).hidden=p.rewardType==='free_item'; $('#rvl',root).textContent=p.rewardType==='percent'?t('r_app_program.14'):t('r_app_program.15')+S.business.currency+')'; };
+    // the reward name follows the type and value until the owner types a name of their own
+    const autoName=()=>p.rewardType==='percent'&&p.rewardValue?`${t('r_app_program.38')} ${p.rewardValue}%`:p.rewardType==='fixed'&&p.rewardValue?`${t('r_app_program.38')} ${fmt(Number(p.rewardValue)||0)} ${S.business.currency}`:'';
+    let manualName=!!p.rewardName&&p.rewardName!==autoName()&&!/^(مشروب مجاني|Free drink|صنف مجاني|Free item)$/.test(p.rewardName);
+    const refreshReward=()=>{ const n=autoName(); if(!manualName&&n){ $('#rname',root).value=n; p.rewardName=n; bindCounters(root); }
+      const pv=$('#rvPrev',root); if(pv) pv.textContent=`${t('reward.preview')} ${rewardTextFor(p,S.business.currency)}`; };
+    $('#rvIn',root).addEventListener('input',()=>setTimeout(refreshReward));
+    $('#rname',root).addEventListener('input',()=>{ manualName=!!$('#rname',root).value.trim(); setTimeout(refreshReward); });
+    $('#rts',root).addEventListener('click',()=>setTimeout(refreshReward));
+    setTimeout(refreshReward);
     $('#rvIn',root).oninput=e=>{ p.rewardValue=e.target.value; if(p.rewardType==='percent'&&e.target.value){ $('#rname',root).value=`${t('r_app_program.38')} ${e.target.value}%`; p.rewardName=$('#rname',root).value; bindCounters(root);} };
     $('#rname',root).oninput=e=>p.rewardName=e.target.value;
     $('#ppuIn',root).oninput=e=>p.pointsPerUnit=Math.max(1,+e.target.value||1);

@@ -278,6 +278,7 @@
 "customerSheet.10":"Joined",
 "customerSheet.11":"Send card",
 "customerSheet.12":"Serve customer",
+"reward.preview":"Customers will see:",
 "qr.draftT":"Your program is still a draft",
 "qr.draftS":"Customers who scan this code cannot join until you activate the program.",
 "qr.activate":"Activate the program",
