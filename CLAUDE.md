@@ -1,0 +1,33 @@
+# MAHALLI (محلي) — project context and rules for coding agents
+
+Digital loyalty cards (stamps or points) for local shops. The customer needs **no app**: they scan the shop's QR code, sign up on a web page, and the card is added to **Google Wallet**. Shop owners use a mobile-style web dashboard.
+
+## What is deployed
+- **`site/`** — the product. Static single-page app (vanilla JS, no build step), published by GitHub Pages through `.github/workflows/pages.yml` on pushes to `feature/mahalli-initial-upload` (the repository's default branch). `main` currently mirrors it and does not deploy.
+- **Supabase** (project `kaenadpxynaovsibnjfg`): Postgres with RLS, Auth (merchants, email + password), Storage bucket `logos`, Edge Function `wallet` (`supabase/functions/wallet/index.ts`). Schema lives in `supabase/migrations/` (apply in filename order).
+- `lib/`, `android/`, `ios/`, `web/`, `test/` — an **older Flutter customer app, not used** by the product. Do not extend it unless asked.
+
+## Layout of `site/`
+`index.html` → `security.js`, `i18n-ar.js`, `i18n-en.js`, `lang.js`, `demo-data.js`, vendored libs, `config.js` (public keys only), `app.js` (router + all screens). `privacy.html`/`terms.html` are generated: `node site/tools/build-legal.js`.
+
+## Commands
+- Tests (need `playwright` + Chromium): `node site/tests/i18n-e2e.js` (VIEWPORT=320x640|390x844|1100x900), `lang-detect.js`, `security.js`, `e2e-cloud-mock.js` — see `site/tests/README.md`. Run all four before pushing site changes.
+- Lint: `eslint -c site/eslint.config.mjs site` (needs `eslint`, `@eslint/js`, `globals`).
+- Load tests: `loadtest/` (local targets only). Results and limits: `loadtest/RESULTS.md`.
+
+## Rules for UI text (i18n)
+- Exactly two languages: `ar` (Iraqi wording) and `en`. **Never hardcode user-facing text in `app.js`**: add the key to BOTH `i18n-ar.js` and `i18n-en.js` and use `t('key', {p0: value})` (`tl('key')` for module-level constants). Keep `{pN}` placeholders identical in both files.
+- Arabic vocabulary is fixed: زبون/زبائن (not عميل), ماكو, هسه, تكدر, شلون. Brand: محلي / MAHALLI. Demo shop: قهوة ميلانو / Milano Coffee.
+- Do not name a local variable `t` (it shadows the translate function). Layout must work in RTL and LTR: use logical CSS properties.
+- `i18n-*.js` are edited by hand now (the header comment mentions the old generator; ignore it).
+
+## Security rules
+- No secrets in the repo. `config.js` may hold only the Supabase **publishable** key. Service-account keys and the Wallet issuer ID live in Supabase Edge Function secrets, never in files, commits, logs or chat.
+- Every user-supplied value rendered into HTML goes through `esc()`; URLs through `safeHttps`/`safeLogo`; no inline `<script>` (the CSP meta forbids it); keep CSP `connect-src` as narrow as it is.
+- Balances change only through the RPCs `earn`, `redeem`, `add_customer` (server side). Do not add table policies that let clients write balances.
+- Schema changes go in a new migration file in `supabase/migrations/` plus RLS; test it on a local Postgres first (`loadtest/db/`). **Do not change the production Supabase project, deploy the Edge Function, or run load tests against production without the owner's explicit approval.**
+- Verify before claiming: say "verified", "implemented but not verified", or "blocked". Never claim a vulnerability is fixed or a capacity is reached without a test.
+
+## Git
+- Work on a feature branch and open a PR; merge or push to `main` / the default branch only when the owner asks. Never force-push. Check `git status` and `git diff --check` before committing; don't commit build output or generated reports.
+- The Google Wallet integration is in demo mode until Google approves the issuer's publishing access.
