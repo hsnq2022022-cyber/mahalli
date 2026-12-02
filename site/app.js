@@ -1144,7 +1144,7 @@ route('app/designer',()=>{
       $('#customE',P)&&($('#customE',P).oninput=e=>{ const v=e.target.value.trim(); if(v){ d.emoji=[...v][0]; commit(); } });
       $('#bname',P)&&($('#bname',P).oninput=e=>{ S.business.name=e.target.value; save(); pv(); });
       $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; resizeImage(f,256).then(async url=>{
-        if(isCloud()){ const blob=await (await fetch(url)).blob(); const path=`${S.business.id}/logo-${Date.now()}.png`;
+        if(isCloud()){ const blob=dataUrlToBlob(url); const path=`${S.business.id}/logo-${Date.now()}.png`;
           const {error}=await SB.storage.from('logos').upload(path,blob,{contentType:'image/png',upsert:true}); if(error) throw error;
           url=SB.storage.from('logos').getPublicUrl(path).data.publicUrl; }
         d.logo=url; commit(); drawPanel(); }).catch(e=>toast(errMsg(e))); });
@@ -1158,6 +1158,7 @@ route('app/designer',()=>{
     pv(); drawPanel();
   }};
 });
+function dataUrlToBlob(u){ const [h,b]=u.split(','); const bin=atob(b); const a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return new Blob([a],{type:(h.match(/:(.*?);/)||[])[1]||'image/png'}); }   // no fetch(data:) — CSP connect-src blocks it
 function resizeImage(file,size){
   return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>{ const img=new Image(); img.onload=()=>{ const c=document.createElement('canvas'); c.width=c.height=size;
     const s=Math.min(img.width,img.height); c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,size,size); res(c.toDataURL('image/png')); }; img.onerror=rej; img.src=r.result; }; r.onerror=rej; r.readAsDataURL(file); });

@@ -28,7 +28,7 @@ const rpc={
 };
 (async()=>{
   const b=await chromium.launch(); const ctx=await b.newContext({locale:'en-US',viewport:process.env.MOBILE?{width:390,height:844}:{width:1280,height:900}}); await ctx.addInitScript(()=>localStorage.setItem('mahalli:lang','en')); const p=await ctx.newPage();
-  const errs=[]; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
+  let stored=null; const errs=[]; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
   p.on('console',m=>{ if(m.type()==='error'&&!/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await ctx.route(/supabase\.co/,async route=>{
     const req=route.request(), u=new URL(req.url()), m=req.method();
@@ -39,6 +39,8 @@ const rpc={
     if(path==='/auth/v1/token') return route.fulfill(J(session(authUser)));
     if(path==='/auth/v1/user') return route.fulfill(J(authUser));
     if(path==='/auth/v1/logout'){ authUser=null; return route.fulfill({status:204,headers:CORS}); }
+    if(path.startsWith('/storage/v1/object/logos/')){ stored=path; return route.fulfill(J({Key:path}));}
+    if(path.startsWith('/storage/v1/object/public/logos/')) return route.fulfill({status:200,contentType:'image/png',headers:CORS,body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
     if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
     if(path.startsWith('/rest/v1/rpc/')){ const fn=path.split('/').pop(); try{ return route.fulfill(J(rpc[fn](body))); }catch(e){ return route.fulfill(J({message:e.message,code:'P0001'},400)); } }
     if(path.startsWith('/rest/v1/')){ const t=path.split('/').pop(); const single=(req.headers()['accept']||'').includes('pgrst.object');
@@ -80,6 +82,7 @@ const rpc={
     await p2.close(); });
   await step('Arabic digits + leading zero = same customer',async()=>{ await p.goto(base+'#/app/customers'); await p.click('#addBtn'); await p.fill('[name=first]','Dup'); await p.fill('[name=phone]','٠٧٨٠١١١٢٢٢٢'); await p.click('#save'); await p.waitForSelector('text=already registered'); if(db.customers.filter(c=>c.phone==='7801112222').length!==1) throw new Error('duplicate created'); await p.keyboard.press('Escape'); });
 
+  await step('logo upload (no fetch(data:), shows in settings)',async()=>{ await p.goto(base+'#/app/designer'); await p.click('[data-seg=tab] [data-v=brand]'); const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64'); await p.setInputFiles('#logo',{name:'l.png',mimeType:'image/png',buffer:png}); await p.waitForSelector('#rmLogo',{timeout:5000}); if(!stored) throw new Error('logo not uploaded'); await p.goto(base+'#/app/more'); await p.waitForSelector('.pass-logo img'); });
   await step('XSS: hostile logo_url / emoji / maps never execute',async()=>{
     const slug0=db.businesses[0].slug;
     db.card_designs[0].logo_url='https://x" onerror="window.__xss=1';
