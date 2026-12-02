@@ -144,12 +144,6 @@ async function sendMessages(sa: any, rows: any[], header: string, text: string) 
   await Promise.all([worker(), worker(), worker(), worker(), worker()]);
   return result;
 }
-function sameSecret(a: string, b: string) {
-  if (!a || !b || a.length !== b.length) return false;
-  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
-
 /* ---------- handler ---------- */
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -180,7 +174,8 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'run-due') {   // called by pg_cron/pg_net with the shared secret; never by browsers
-      if (!sameSecret(req.headers.get('x-cron-secret') || '', Deno.env.get('CRON_SECRET') || '')) return json({ error: 'unauthorized' }, 401);
+      const { data: okSecret } = await admin.rpc('verify_cron_secret', { p: req.headers.get('x-cron-secret') || '' });
+      if (okSecret !== true) return json({ error: 'unauthorized' }, 401);
       const { data: due, error: dueErr } = await admin.rpc('claim_due_campaigns', { p_limit: 20 });
       if (dueErr) return json({ error: 'internal' }, 500);
       let done = 0;

@@ -11,7 +11,7 @@ const CONFIG = {
   appName: tl('CONFIG.1'),
   supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
   freeCustomers: 25,
-  scheduledCampaigns: false,   // true only after supabase/scheduled-campaigns-setup.sql was run (pg_cron + CRON_SECRET)
+  scheduledCampaigns: true,   // needs pg_cron + the vault secret from supabase/scheduled-campaigns-setup.sql (done in production)
 };
 
 /* ---------- icons ---------- */
