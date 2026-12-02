@@ -64,10 +64,13 @@ const icon = (n, cls='') => `<svg class="${cls}${(n==='back'||n==='chev')?' rtl-
 const BUSINESS_TYPES = [
   {id:'cafe',label:tl('BUSINESS_TYPES.1'),e:'☕'},{id:'restaurant',label:tl('BUSINESS_TYPES.2'),e:'🍽️'},{id:'bakery',label:tl('BUSINESS_TYPES.3'),e:'🥐'},
   {id:'beauty',label:tl('BUSINESS_TYPES.4'),e:'🌸'},{id:'barber',label:tl('BUSINESS_TYPES.5'),e:'✂️'},{id:'spa',label:tl('BUSINESS_TYPES.6'),e:'✨'},
-  {id:'gym',label:tl('BUSINESS_TYPES.7'),e:'🏋️'},{id:'store',label:tl('BUSINESS_TYPES.8'),e:'🛍️'},{id:'clinic',label:tl('BUSINESS_TYPES.9'),e:'🩺'},
+  {id:'gym',label:tl('BUSINESS_TYPES.7'),e:'dumbbell'},{id:'store',label:tl('BUSINESS_TYPES.8'),e:'🛍️'},{id:'clinic',label:tl('BUSINESS_TYPES.9'),e:'🩺'},
   {id:'carwash',label:tl('BUSINESS_TYPES.10'),e:'🚗'},{id:'services',label:tl('BUSINESS_TYPES.11'),e:'🔧'},{id:'other',label:tl('BUSINESS_TYPES.12'),e:'⭐'},
 ];
-const EMOJIS = ['☕','🧋','🍔','🍕','🌯','🍰','🥐','🍩','🍦','🌸','✂️','💈','💅','✨','🏋️','🛍️','🩺','🚗','🔧','⭐','💎','🎁','❤️','🌿'];
+// card icons are emoji, except tokens drawn as inline SVG (old gym cards stored the weight-lifter emoji)
+const ICON_TOKENS={dumbbell:'<svg class="ico-e" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><rect x="1" y="9" width="2.6" height="6" rx="1"/><rect x="4.2" y="6.2" width="3.2" height="11.6" rx="1.3"/><rect x="7" y="10.7" width="10" height="2.6" rx="1.1"/><rect x="16.6" y="6.2" width="3.2" height="11.6" rx="1.3"/><rect x="20.4" y="9" width="2.6" height="6" rx="1"/></svg>'};
+const emojiHTML=e=>{ const k=(e==='🏋️'||e==='🏋')?'dumbbell':e; return ICON_TOKENS[k]||esc(k||'⭐'); };
+const EMOJIS = ['☕','🧋','🍔','🍕','🌯','🍰','🥐','🍩','🍦','🌸','✂️','💈','💅','✨','dumbbell','🛍️','🩺','🚗','🔧','⭐','💎','🎁','❤️','🌿'];
 const COUNTRIES = [
   ['IQ','+964','IQD','Asia/Baghdad'],['SA','+966','SAR','Asia/Riyadh'],['AE','+971','AED','Asia/Dubai'],
   ['KW','+965','KWD','Asia/Kuwait'],['QA','+974','QAR','Asia/Qatar'],['BH','+973','BHD','Asia/Bahrain'],
@@ -475,7 +478,7 @@ function passHTML({d=S.design,p=S.program,b=S.business,name=t('passHTML.1'),coun
   const left=Math.max(0,req-count);
   const isPoints=p.type==='points';
   shape = shape||d.shape;
-  d={...d,bg:safeColor(d.bg,'#0F52BA'),fg:safeColor(d.fg,'#EEF5FB'),accent:safeColor(d.accent,'#A6C5D7'),emoji:esc(d.emoji||'⭐')};
+  d={...d,bg:safeColor(d.bg,'#0F52BA'),fg:safeColor(d.fg,'#EEF5FB'),accent:safeColor(d.accent,'#A6C5D7'),emoji:emojiHTML(d.emoji)};
   const logoUrl = d.logo && (/^data:image\/(png|jpeg|webp);base64,/.test(d.logo) ? d.logo : safeLogo(d.logo));
   const logo = logoUrl?`<img src="${esc(logoUrl)}" alt="">`:esc((b.name||t('passHTML.2')).trim()[0]);
   // stamps look hand-pressed: each filled one gets its own small, deterministic tilt
@@ -761,7 +764,7 @@ route('onboard/1',()=>{
   return {html:`<div class="view">${obHeader(1,'#/auth')}
     <div class="body with-bar">
       <div><h2 class="h-lg">${t('r_onboard_1.1')}</h2><p class="muted small">${t('r_onboard_1.2')}</p></div>
-      <div class="type-grid">${BUSINESS_TYPES.map(tt=>`<button class="type-tile ${S.business.type===tt.id?'on':''}" data-t="${tt.id}"><span class="e">${tt.e}</span>${tt.label}</button>`).join('')}</div>
+      <div class="type-grid">${BUSINESS_TYPES.map(tt=>`<button class="type-tile ${S.business.type===tt.id?'on':''}" data-t="${tt.id}"><span class="e">${emojiHTML(tt.e)}</span>${tt.label}</button>`).join('')}</div>
     </div>
     <div class="actionbar"><button class="btn btn-primary" id="next" ${S.business.type?'':'disabled'}>${t('r_onboard_1.3')}</button></div></div>`,
   mount(root){
@@ -865,6 +868,7 @@ route('app/home',()=>{
 function showJoinQR(){
   const url=joinURL();
   openSheet(t('showJoinQR.1'),`
+    ${S.program.status!=='active'?`<div class="promo" style="background:var(--warn);color:#3a2a00"><div style="flex:1"><b>${t('qr.draftT')}</b><span>${t('qr.draftS')}</span></div><a class="btn btn-sm" href="#/app/program" data-close-sheet>${t('qr.activate')}</a></div>`:''}
     <p class="small muted">${t('showJoinQR.2')}</p>
     <div class="card" style="background:#fff;color:#0b1b3a;display:flex;flex-direction:column;align-items:center;gap:10px;padding:22px">
       <b style="font-size:17px">${esc(S.business.name)}</b>
@@ -1397,7 +1401,7 @@ route('app/designer',()=>{
       colors:()=>`<div class="field"><span class="label">${t('r_app_designer.21')}</span><div class="palettes">${PALETTES.map((p,i)=>`<button data-pal="${i}" class="${p.bg===d.bg&&p.fg===d.fg?'on':''}"><i style="background:${p.bg}"></i><i style="background:${p.accent}"></i><i style="background:${p.fg}"></i></button>`).join('')}</div></div>
         ${[['bg',t('r_app_designer.15'),t('r_app_designer.16')],['fg',t('r_app_designer.17'),t('r_app_designer.18')],['accent',t('r_app_designer.19'),t('r_app_designer.20')]].map(([k,tt,s])=>`<div class="color-row"><label class="swatch" style="background:${d[k]}"><input type="color" data-c="${k}" value="${d[k]}"></label><span class="tx"><b>${tt}</b><span>${s}</span></span><input class="input hex ltr" data-hex="${k}" value="${d[k].toUpperCase()}" maxlength="7"></div>`).join('')}
         <p class="tiny muted">${contrastNote(d.bg,d.fg)}</p>`,
-      icon:()=>`<div class="emoji-grid">${EMOJIS.map(e=>`<button data-e="${e}" class="${d.emoji===e?'on':''}">${e}</button>`).join('')}</div>
+      icon:()=>`<div class="emoji-grid">${EMOJIS.map(e=>`<button data-e="${esc(e)}" class="${d.emoji===e?'on':''}">${emojiHTML(e)}</button>`).join('')}</div>
         <div class="field"><label>${t('r_app_designer.22')}</label><input class="input" id="customE" maxlength="4" placeholder="🙂" style="font-size:22px;width:90px;text-align:center"></div>`,
       brand:()=>`<label class="upload"><input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" id="logo"><span class="ic" style="width:46px;height:46px;border-radius:14px;background:var(--glass-2);display:grid;place-items:center;overflow:hidden">${(d.logo&&(safeLogo(d.logo)||/^data:image\//.test(d.logo)))?`<img src="${esc(d.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`:icon("plus")}</span>
           <span class="tx"><b style="color:var(--ice-hi);display:block">${t('r_app_designer.24')}</b><span class="small muted">PNG ${t('r_app_designer.25')}</span></span></label>
@@ -1630,7 +1634,8 @@ route('app/admin',()=>{
 
 /* ---------- Public: Customer join page ---------- */
 const loadingView = () => `<div class="view"><div class="body" style="justify-content:center;align-items:center"><img class="logo-full" style="height:140px" src="assets/logo-full.png" alt=""></div></div>`;
-const unavailableView = (msg,href='#/',label=t('unavailableView.1')) => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>${t('unavailableView.2')}</span><a class="btn btn-primary btn-sm" href="${href}">${label}</a></div></div></div>`;
+const unavailableView = (msg,href='#/',label=t('unavailableView.1')) => // href null: no button (customer pages)
+  `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>${t('unavailableView.2')}</span>${href===null?'':`<a class="btn btn-primary btn-sm" href="${href}">${label}</a>`}</div></div></div>`;
 const memberKey = slug => 'mahalli:m:'+slug;
 
 const WALLET_URL_RE=/^https:\/\/pay\.google\.com\/gp\/v\/save\/[\w.-]+$/;   // never navigate anywhere else
@@ -1638,7 +1643,7 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
   try{
     const pub=await fetchPublic(slug);
     if(!root.isConnected) return;
-    if(!pub){ root.innerHTML=unavailableView(S.cloud&&S.business.slug===slug?t('r_join.1'):t('r_join.2')); return; }
+    if(!pub){ const mine=S.cloud&&S.business.slug===slug; root.innerHTML=mine?unavailableView(t('r_join.1'),'#/app/program',t('qr.activate')):unavailableView(t('r_join.2'),null); return; }
     const {b,d,p}=pub;
     const offered=applyShopLang(b);
     document.title=`${t('r_join.3')} ${b.name}`;

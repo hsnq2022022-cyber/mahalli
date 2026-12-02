@@ -545,3 +545,7 @@ html[lang=ar] .legal article[lang=en],html[lang=en] .legal article[lang=ar]{disp
 /* brand: the full MAHLI logo (icon + both names), never cropped */
 .logo-full{display:block;height:68px;width:auto}
 @media (max-width:380px){.brand .logo-full{height:52px}}
+
+.ico-e{display:inline-block;vertical-align:-.12em}
+.stamp.f .si .ico-e{color:var(--bg)}
+.type-tile .e .ico-e{color:var(--ice-hi)}
