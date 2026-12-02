@@ -1,7 +1,8 @@
 // Google Wallet bridge for MAHALLI.
-//   save-link  (public)        { code, site }                       -> { url }   "Add to Google Wallet" link for one member
+//   save-link  (public)        { code }                             -> { url }   "Add to Google Wallet" link for one member
 //   update     (merchant JWT)  { customer_id }                      -> pushes the new balance to the member's pass
-//   message    (merchant JWT)  { customer_ids[], header, body }     -> text + notification to each member's pass
+//   message    (OWNER JWT)     { customer_ids[], body }             -> text + notification (title = business name from the DB)
+//   sync-class (OWNER JWT)     { business_id }                      -> push design/program changes to the Wallet class
 //
 // Required secrets (Supabase Dashboard -> Edge Functions -> Secrets):
 //   GOOGLE_WALLET_ISSUER_ID       e.g. 3388000000012345678
@@ -21,6 +22,8 @@ const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const ISSUER = Deno.env.get('GOOGLE_WALLET_ISSUER_ID');
 const admin = createClient(SB_URL, SERVICE, { auth: { persistSession: false } });
+// The public origin is fixed on the server: a caller can never choose logo URLs or JWT origins.
+const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr').replace(/\/+$/, '');
 
 /* ---------- Google auth ---------- */
 const enc = new TextEncoder();
@@ -79,9 +82,9 @@ async function loadBusinessBundle(businessId: string) {
   return { biz: b.data, program: p.data, design: d.data, branches: br.data ?? [] };
 }
 
-async function ensureClass(sa: any, bundle: any, site: string) {
+async function ensureClass(sa: any, bundle: any, patch: boolean) {
   const { biz, design } = bundle;
-  const logo = design.logo_url || `${site}/icon-512.png`;
+  const logo = design.logo_url || `${SITE}/icon-512.png`;
   const cls: any = {
     id: classId(biz), issuerName: biz.name, programName: biz.name,
     programLogo: { sourceUri: { uri: logo }, contentDescription: { defaultValue: { language: 'ar', value: biz.name } } },
@@ -89,8 +92,10 @@ async function ensureClass(sa: any, bundle: any, site: string) {
   };
   const r = await gfetch(sa, 'POST', 'loyaltyClass', { ...cls, reviewStatus: 'UNDER_REVIEW' });
   if (r.status === 409) {
-    const u = await gfetch(sa, 'PATCH', `loyaltyClass/${cls.id}`, cls);
-    if (!u.ok) throw new Error('class update: ' + (await u.text()));
+    if (patch) {   // only an authenticated owner action may rewrite an existing class
+      const u = await gfetch(sa, 'PATCH', `loyaltyClass/${cls.id}`, cls);
+      if (!u.ok) throw new Error('class update: ' + (await u.text()));
+    }
   } else if (!r.ok) throw new Error('class create: ' + (await r.text()));
 }
 
@@ -136,17 +141,16 @@ Deno.serve(async (req) => {
 
     if (body.action === 'save-link') {
       const code = String(body.code || '').toUpperCase();
-      const site = String(body.site || '').replace(/\/+$/, '');
-      if (!/^M-[A-Z0-9]{8,10}$/.test(code) || !/^https:\/\/[^/]+/.test(site)) return json({ error: 'bad_request' }, 400);
+      if (!/^M-[A-Z0-9]{8,32}$/.test(code)) return json({ error: 'bad_request' }, 400);
       const { data: c } = await admin.from('customers').select('*').eq('code', code).maybeSingle();
       if (!c) return json({ error: 'not_found' }, 404);
       const bundle = await loadBusinessBundle(c.business_id);
       if (bundle.program.status !== 'active') return json({ error: 'not_found' }, 404);
-      await ensureClass(sa, bundle, site);
+      await ensureClass(sa, bundle, false);
       const now = Math.floor(Date.now() / 1000);
       const jwt = await signJwt({
         iss: sa.client_email, aud: 'google', typ: 'savetowallet', iat: now,
-        origins: [new URL(site).origin], payload: { loyaltyObjects: [buildObject(c, bundle)] },
+        origins: [new URL(SITE).origin], payload: { loyaltyObjects: [buildObject(c, bundle)] },
       }, sa);
       await admin.from('customers').update({ wallet_issued_at: new Date().toISOString() }).eq('id', c.id);
       return json({ url: `https://pay.google.com/gp/v/save/${jwt}` });
@@ -166,12 +170,25 @@ Deno.serve(async (req) => {
       return json({ status: 'updated' });
     }
 
+    if (body.action === 'sync-class') {
+      const bid = String(body.business_id || '');
+      const { data: own } = await user.rpc('is_owner', { b: bid });
+      if (!own) return json({ error: 'forbidden' }, 403);
+      await ensureClass(sa, await loadBusinessBundle(bid), true);
+      return json({ status: 'synced' });
+    }
+
     if (body.action === 'message') {
       const ids: string[] = Array.isArray(body.customer_ids) ? body.customer_ids.slice(0, 1000) : [];
-      const header = String(body.header || '').slice(0, 60);
       const text = String(body.body || '').slice(0, 180);
-      if (!ids.length || !header || !text) return json({ error: 'bad_request' }, 400);
+      if (!ids.length || !text) return json({ error: 'bad_request' }, 400);
       const { data: rows } = await user.from('customers').select('id,code,business_id').in('id', ids);   // RLS-filtered
+      const businesses = [...new Set((rows ?? []).map((r: any) => r.business_id))];
+      if (businesses.length !== 1) return json({ error: 'bad_request' }, 400);
+      const { data: own } = await user.rpc('is_owner', { b: businesses[0] });   // cashiers may stamp, but only owners may message
+      if (!own) return json({ error: 'forbidden' }, 403);
+      const { data: biz } = await admin.from('businesses').select('name').eq('id', businesses[0]).single();
+      const header = String(biz?.name || '').slice(0, 60);   // the title is always the business name, never caller-chosen
       const result = { sent: 0, not_in_wallet: 0, failed: 0 };
       const queue = [...(rows ?? [])];
       const worker = async () => {

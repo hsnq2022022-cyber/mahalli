@@ -121,7 +121,7 @@ const freshState = () => ({
 let S = load();
 function load(){ try{ const raw=localStorage.getItem(STORE_KEY); if(raw) return deepMerge(freshState(),JSON.parse(raw)); }catch(e){} return freshState(); }
 function save(){ if(S.cloud){ queueSync(); return; } try{ localStorage.setItem(STORE_KEY,JSON.stringify(S)); }catch(e){ toast('تعذّر الحفظ: المساحة ممتلئة'); } }
-function deepMerge(a,b){ for(const k in b){ if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object') a[k]=deepMerge(a[k],b[k]); else a[k]=b[k]; } return a; }
+function deepMerge(a,b){ for(const k in b){ if(k==='__proto__'||k==='constructor'||k==='prototype') continue; if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object') a[k]=deepMerge(a[k],b[k]); else a[k]=b[k]; } return a; }
 
 /* ---------- helpers ---------- */
 const $ = (s,r=document)=>r.querySelector(s);
@@ -216,7 +216,10 @@ const ERR_MAP = [
   [/program not found/i,'هذا البرنامج غير متاح'],
   [/not allowed/i,'ليست لديك صلاحية لهذا الإجراء'],
   [/name required/i,'الاسم مطلوب'],
-  [/weak password/i,'كلمة المرور قصيرة: 6 أحرف على الأقل'],
+  [/not saved/i,'لم يُحفظ التغيير: تحقق من صلاحيات حسابك وأعد المحاولة'],
+  [/weak password/i,'كلمة المرور قصيرة: 8 أحرف على الأقل'],
+  [/added_by_merchant/i,'هذا الرقم أضافه المحل لك. اطلب من المحل رابط بطاقتك.'],
+  [/too many joins/i,'كثرة طلبات التسجيل الآن، حاول بعد قليل'],
   [/wrong_password/i,'رقم الجوال أو كلمة المرور غير صحيحة'],
   [/locked/i,'محاولات كثيرة خاطئة. حاول بعد 15 دقيقة'],
   [/phone_check|phone ~/i,'رقم الجوال غير صحيح'],
@@ -225,6 +228,13 @@ const ERR_MAP = [
 ];
 const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:'حدث خطأ غير متوقع، حاول مرة أخرى'; };
 
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹';
+const normPhone = v => String(v||'').replace(/[٠-٩۰-۹]/g,d=>String(AR_DIGITS.indexOf(d)%10)).replace(/\D/g,'').replace(/^0+/,'');
+const validPhone = p => p.length>=6 && p.length<=15;
+const safeHttps = u => { try{ const x=new URL(String(u||'')); return x.protocol==='https:'?x.href:''; }catch(e){ return ''; } };
+const LOGO_PREFIX = ((window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supabaseUrl)||'') + '/storage/v1/object/public/logos/';
+const safeLogo = u => { const h=safeHttps(u); return h && h.startsWith(LOGO_PREFIX) ? h : ''; };   // only our own storage bucket
+const safeColor = (c,f) => /^#[0-9a-f]{6}$/i.test(String(c||''))?c:f;
 const ms = t => t ? +new Date(t) : null;
 const mapCustomer = r => ({id:r.id,code:r.code,first:r.first_name,last:r.last_name,phone:r.phone,cc:r.phone_cc,email:r.email,birthday:r.birthday||'',gender:r.gender||'',
   balance:r.balance,earned:r.earned,rewards:r.rewards,redeemed:r.redeemed,joined:ms(r.joined_at),lastVisit:ms(r.last_visit),source:r.source});
@@ -248,23 +258,31 @@ const COLS = {
     from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,delivered:r.delivered,failed:r.failed,at:ms(r.created_at),scheduled:ms(r.scheduled_at)})},
 };
 
-let synced = {}, syncTimer = null, syncing = false, syncAgain = false;
+let synced = {}, syncTimer = null, syncing = false, syncAgain = false, lastLoad = 0, lastAuthUser = null;
+const SINGLES = {
+  biz:   {table:'businesses',   key:'id',          row:()=>bizRow(),    stamp:false},
+  prog:  {table:'programs',     key:'business_id', row:()=>progRow(),   stamp:true},
+  design:{table:'card_designs', key:'business_id', row:()=>designRow(), stamp:true},
+};
+const pick = (o,keys) => Object.fromEntries(keys.map(k=>[k,o[k]]));
 function queueSync(){ if(!isCloud()) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,500); }
+// Only the fields that changed locally are written, so a stale tab can never overwrite fields it did not touch.
 async function syncNow(){
   clearTimeout(syncTimer);
-  if(!isCloud()) return;
+  if(!isCloud()||!S.business.id) return;
   if(syncing){ syncAgain=true; return; }
   syncing=true;
   try{
-    const bid=S.business.id, stamp=()=>new Date().toISOString();
-    const singles=[
-      ['biz',bizRow,r=>SB.from('businesses').update(r).eq('id',bid)],
-      ['prog',progRow,r=>SB.from('programs').update({...r,updated_at:stamp()}).eq('business_id',bid)],
-      ['design',designRow,r=>SB.from('card_designs').update({...r,updated_at:stamp()}).eq('business_id',bid)],
-    ];
-    for(const [k,rowFn,push] of singles){
-      const row=rowFn(), j=JSON.stringify(row);
-      if(j!==synced[k]){ const {error}=await push(row); if(error) throw error; synced[k]=j; }
+    const bid=S.business.id;
+    for(const [k,cfg] of Object.entries(SINGLES)){
+      const row=cfg.row(), prev=synced[k]||{}, patch={};
+      for(const f of Object.keys(row)) if(JSON.stringify(row[f])!==JSON.stringify(prev[f])) patch[f]=row[f];
+      if(!Object.keys(patch).length) continue;
+      if(cfg.stamp) patch.updated_at=new Date().toISOString();
+      const {data,error}=await SB.from(cfg.table).update(patch).eq(cfg.key,bid).select(cfg.key);
+      if(error) throw error;
+      if(!data||!data.length) throw new Error('not saved');   // RLS can silently filter an update to zero rows
+      synced[k]=row;
     }
     for(const [name,m] of Object.entries(COLS)){
       const rows=new Map(S[name].map(x=>[x.id,m.to(x)]));
@@ -279,7 +297,14 @@ async function syncNow(){
   }catch(e){ console.error(e); toast('تعذّر حفظ التغييرات: '+errMsg(e)); }
   finally{ syncing=false; if(syncAgain){ syncAgain=false; queueSync(); } }
 }
-document.addEventListener('visibilitychange',()=>{ if(document.hidden) syncNow(); });
+// leaving the tab: flush; coming back after a while: flush then re-read the server so a stale tab never shows or pushes old data
+document.addEventListener('visibilitychange',async()=>{
+  if(!isCloud()) return;
+  if(document.hidden){ syncNow(); return; }
+  if(lastAuthUser && Date.now()-lastLoad>20000 && $('#sheetLayer').hidden){
+    try{ await syncNow(); await loadCloud(lastAuthUser); render(); }catch(e){ console.error(e); }
+  }
+});
 
 const slugify = n => (n||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,28);
 async function createBusiness(user){
@@ -315,9 +340,16 @@ async function loadCloud(user){
   Object.assign(S.design,{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo:d.logo_url||null,published:d.published});
   for(const [name,res] of [['branches',br],['team',tm],['segments',sg],['campaigns',ca]]) S[name]=res.data.map(COLS[name].from);
   S.customers=cu.data.map(mapCustomer); S.events=ev.data.map(mapEvent).reverse();
-  synced={};
+  // anyone who already has real data must never be sent back through onboarding
+  if(!S.onboarded && (S.business.type || S.program.status==='active' || S.branches.length || S.customers.length)) S.onboarded=true;
+  synced={
+    biz:pick(biz,['name','type','country','currency','timezone','default_lang','langs','onboarded']),
+    prog:pick(p,['type','required','reward_type','reward_value','reward_name','points_per_unit','stamps_expire','stamps_expire_days','reward_validity','reward_days','status']),
+    design:pick(d,['shape','bg','fg','accent','emoji','logo_url','published']),
+  };
   for(const [name,m] of Object.entries(COLS)) synced[name]=new Map(S[name].map(x=>[x.id,JSON.stringify(m.to(x))]));
-  queueSync();
+  lastLoad=Date.now(); lastAuthUser=user;
+  queueSync();   // pushes only what differs from the server (defaults filled in, inferred onboarding)
 }
 
 /* ---------- Google Wallet bridge (Edge Function "wallet") ---------- */
@@ -326,10 +358,14 @@ const siteBase = () => (location.origin+location.pathname).replace(/[^/]*$/,'').
 async function callWallet(action,payload={}){
   if(!SB) return {error:'offline'};
   try{
-    const {data,error}=await SB.functions.invoke('wallet',{body:{action,site:siteBase(),...payload}});
+    const {data,error}=await SB.functions.invoke('wallet',{body:{action,...payload}});
     if(error){ try{ return await error.context.json(); }catch(e){ return {error:'failed'}; } }
     return data||{};
   }catch(e){ return {error:'failed'}; }
+}
+function walletClassSync(){   // owner action: push design / program changes to the Wallet class
+  if(!isCloud()||walletOff) return;
+  syncNow().then(()=>callWallet('sync-class',{business_id:S.business.id})).then(r=>{ if(r&&r.error==='wallet_not_configured') walletOff=true; });
 }
 function walletPush(c){   // fire-and-forget: refresh the member's pass after a balance change
   if(!isCloud()||walletOff) return;
@@ -338,7 +374,7 @@ function walletPush(c){   // fire-and-forget: refresh the member's pass after a 
 
 /* ---------- public (anonymous) reads for the customer page ---------- */
 const pubFromRpc = j => j && j.program && ({b:{name:j.name,slug:j.slug,country:j.country,currency:j.currency},
-  d:{shape:j.design.shape,bg:j.design.bg,fg:j.design.fg,accent:j.design.accent,emoji:j.design.emoji,logo:j.design.logo_url},
+  d:{shape:j.design.shape,bg:safeColor(j.design.bg,'#0F52BA'),fg:safeColor(j.design.fg,'#EEF5FB'),accent:safeColor(j.design.accent,'#A6C5D7'),emoji:j.design.emoji,logo:safeLogo(j.design.logo_url)},
   p:{type:j.program.type,required:j.program.required,rewardType:j.program.reward_type,rewardValue:j.program.reward_value,rewardName:j.program.reward_name}});
 async function fetchPublic(slug){
   if(!S.cloud && S.user && S.business.slug===slug) return {b:S.business,d:S.design,p:S.program};   // local demo account
@@ -362,7 +398,9 @@ function passHTML({d=S.design,p=S.program,b=S.business,name='عبدالله ع.'
   const left=Math.max(0,req-count);
   const isPoints=p.type==='points';
   shape = shape||d.shape;
-  const logo = d.logo?`<img src="${d.logo}" alt="">`:esc((b.name||'م').trim()[0]);
+  d={...d,bg:safeColor(d.bg,'#0F52BA'),fg:safeColor(d.fg,'#EEF5FB'),accent:safeColor(d.accent,'#A6C5D7'),emoji:esc(d.emoji||'⭐')};
+  const logoUrl = d.logo && (/^data:image\/(png|jpeg|webp);base64,/.test(d.logo) ? d.logo : safeLogo(d.logo));
+  const logo = logoUrl?`<img src="${esc(logoUrl)}" alt="">`:esc((b.name||'م').trim()[0]);
   const stampsGrid = (n,cols)=>{
     let s=''; for(let i=0;i<n;i++){ const f=i<count, last=i===n-1&&!f;
       s+=`<div class="stamp ${f?'f':''} ${last?'g':''} ${i===popIndex?'pop':''}">${last?'🎁':(f?d.emoji:'<span style="opacity:.35">'+d.emoji+'</span>')}</div>`; }
@@ -484,7 +522,7 @@ route('',()=>{
       <h2 class="h-xl">عميلك يرجع لك.<br>مرّة، ومرّتين، وكل مرّة.</h2>
       <p>بطاقة ولاء حقيقية في محفظة جوال عميلك — بدون أي تطبيق. يمسح الرمز عند الكاشير، يسجّل اسمه، وتصير البطاقة عنده وتتحدّث مع كل زيارة.</p>
       <div class="cta">
-        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">ابدأ برنامجك مجاناً</a>
+        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">${S.user?'افتح لوحتي':'ابدأ برنامجك مجاناً'}</a>
         <button class="btn btn-line btn-block" id="tryDemo">${icon('eye')} شوفه وهو يشتغل</button>
       </div>
     </section>
@@ -518,7 +556,7 @@ route('',()=>{
       <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center">
         <span class="eyebrow">جاهز؟</span>
         <h3 class="h-lg">أول ${fmt(CONFIG.freeCustomers)} عميل علينا.</h3>
-        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">ابدأ الآن</a>
+        <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">${S.user?'افتح لوحتي':'ابدأ الآن'}</a>
       </div>
     </div>
     <footer class="footer"><a href="privacy.html">سياسة الخصوصية</a><a href="terms.html">الشروط والأحكام</a><a href="mailto:${CONFIG.supportEmail}">تواصل معنا</a><span>© ${new Date().getFullYear()} محلي</span></footer>
@@ -541,6 +579,7 @@ route('',()=>{
 
 /* ---------- Auth (sign-up / sign-in) ---------- */
 route('auth',()=>{
+  if(S.cloud&&S.user) return redirect('#/app/home');
   let mode='up';
   const form=()=>`<form id="authForm" class="stack" autocomplete="on">
       ${mode==='up'?`<div class="field"><label for="a_name">اسمك</label><input class="input" id="a_name" name="name" required maxlength="40" autocomplete="name" placeholder="مثال: حسين"></div>
@@ -755,7 +794,7 @@ function addCustomerSheet(after){
     <form id="cf" class="stack">
       <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30"></div>
       <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30"></div></div>
-      <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" placeholder="7XX XXX XXXX"></div></div>
+      <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required placeholder="7XX XXX XXXX"></div></div>
       <div class="field"><label>البريد الإلكتروني <span class="muted">(اختياري)</span></label><input class="input ltr" style="text-align:left" name="email" type="email"><span class="hint">مع البريد نرسل له رابط البطاقة، وبدونه ترسله أنت عبر واتساب.</span></div>
       <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري)</span></label><input class="input" name="birthday" type="date"></div>
       <div class="field"><span class="label">الجنس <span class="muted">(اختياري)</span></span>${seg('gender',[['m','ذكر'],['f','أنثى']],'')}</div>
@@ -765,9 +804,13 @@ function addCustomerSheet(after){
       let gender=''; bindSeg(sh,'gender',v=>gender=v);
       $('#save',sh).onclick=async()=>{
         const form=$('#cf',sh); if(!form.reportValidity()) return;
-        const fd=new FormData(form), btn=$('#save',sh); btn.disabled=true;
+        const fd=new FormData(form), btn=$('#save',sh), phone=normPhone(fd.get('phone')), cc=fd.get('cc');
+        if(!validPhone(phone)) return toast('رقم الجوال غير صحيح (من 6 إلى 15 رقماً)');
+        const dup=S.customers.find(x=>x.cc===cc&&x.phone===phone);
+        if(dup){ closeSheet(); toast('هذا العميل مسجّل مسبقاً'); return customerSheet(dup,after); }
+        btn.disabled=true;
         try{
-          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone:fd.get('phone').replace(/\s/g,''),cc:fd.get('cc'),email:fd.get('email'),birthday:fd.get('birthday'),gender});
+          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc,email:fd.get('email'),birthday:fd.get('birthday'),gender});
           closeSheet(); toast('تمت إضافة العميل'); after&&after(); sendCardSheet(c);
         }catch(e){ btn.disabled=false; toast(errMsg(e)); }
       };
@@ -817,7 +860,7 @@ route('app/scan',()=>({html:`<div class="view">
       <div class="list">${[...S.customers].sort((a,b)=>(b.lastVisit||b.joined)-(a.lastVisit||a.joined)).slice(0,4).map(c=>`<button class="li" data-c="${c.id}"><span class="avatar">${esc(initials(c))}</span><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr" style="text-align:right">${c.code}</span></span>${icon('chev','chev')}</button>`).join('')}</div>`:''}
     </div></div>`,
   mount(root){
-    const find=v=>{ v=(v||'').trim().toUpperCase().replace(/\s/g,''); const m=v.match(/M-[A-Z0-9]{8,10}/); const key=m?m[0]:v;
+    const find=v=>{ v=(v||'').trim().toUpperCase().replace(/\s/g,''); const m=v.match(/M-[A-Z0-9]{8,32}/); const key=m?m[0]:v;
       return S.customers.find(c=>c.code===key || (key.length>5 && (country(c.cc).dial+c.phone).replace(/\D/g,'').endsWith(key.replace(/\D/g,'')))); };
     const open=v=>{ const c=find(v); if(c){ stopCamera(); serveCustomer(c); } else toast('لم نجد عميلاً بهذا الرمز'); };
     $('#find',root).onclick=()=>open($('#code',root).value);
@@ -961,7 +1004,7 @@ route('app/segments',()=>({html:`<div class="view">
 route('app/more',()=>({html:`<div class="view">
     ${topbar('المزيد')}
     <div class="body with-tabs">
-      <div class="card flat row"><div class="pass-logo" style="background:${S.design.bg};color:${S.design.fg};width:46px;height:46px">${S.design.logo?`<img src="${S.design.logo}" alt="">`:esc(bizInitial())}</div>
+      <div class="card flat row"><div class="pass-logo" style="background:${S.design.bg};color:${S.design.fg};width:46px;height:46px">${(S.design.logo&&(safeLogo(S.design.logo)||/^data:image\//.test(S.design.logo)))?`<img src="${esc(S.design.logo)}" alt="">`:esc(bizInitial())}</div>
         <div style="flex:1"><b style="color:var(--ice-hi)">${esc(S.business.name)}</b><div class="small muted">${esc(typeOf(S.business.type)?.label||'')} · ${esc(S.user?.email||'')}</div></div>
         <span class="pill ${S.program.status==='active'?'ok':'warn'}"><span class="dot"></span>${S.program.status==='active'?'فعّال':'مسودة'}</span></div>
       <div class="section-t"><h3>الإعداد</h3></div>
@@ -984,7 +1027,7 @@ route('app/more',()=>({html:`<div class="view">
     $('#qr',root).onclick=showJoinQR;
     $('#out',root).onclick=()=>openSheet('تسجيل الخروج؟',`<p class="muted">${S.cloud?'سيتم تسجيل خروجك، وبياناتك محفوظة في حسابك.':'ستُمسح بيانات الحساب التجريبي من هذا الجهاز.'}</p>`,
       '<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="yes">خروج</button>',
-      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); try{ await SB.auth.signOut(); }catch(e){} } localStorage.removeItem(STORE_KEY); S=freshState(); closeSheet(); go('#/'); }; });
+      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); try{ await SB.auth.signOut(); }catch(e){} } clearDeviceData(); S=freshState(); closeSheet(); go('#/'); }; });
   }}));
 
 /* ---------- App: Program ---------- */
@@ -1040,7 +1083,7 @@ route('app/program',()=>{
     $('#expIn',root).oninput=e=>p.stampsExpireDays=+e.target.value;
     $('#valIn',root).oninput=e=>p.rewardDays=+e.target.value;
     $('#draft',root).onclick=()=>{ save(); toast('تم حفظ المسودة'); };
-    $('#act',root).onclick=()=>{ if(!p.rewardName.trim()) return toast('اكتب اسم المكافأة'); p.status='active'; save(); toast('البرنامج فعّال الآن ✅'); go('#/app/home'); };
+    $('#act',root).onclick=()=>{ if(!p.rewardName.trim()) return toast('اكتب اسم المكافأة'); p.status='active'; save(); walletClassSync(); toast('البرنامج فعّال الآن ✅'); go('#/app/home'); };
   }};
 });
 
@@ -1067,7 +1110,7 @@ route('app/designer',()=>{
         <p class="tiny muted">${contrastNote(d.bg,d.fg)}</p>`,
       icon:()=>`<div class="emoji-grid">${EMOJIS.map(e=>`<button data-e="${e}" class="${d.emoji===e?'on':''}">${e}</button>`).join('')}</div>
         <div class="field"><label>أو اكتب أي إيموجي</label><input class="input" id="customE" maxlength="4" placeholder="🙂" style="font-size:22px;width:90px;text-align:center"></div>`,
-      brand:()=>`<label class="upload"><input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" id="logo"><span class="ic" style="width:46px;height:46px;border-radius:14px;background:var(--glass-2);display:grid;place-items:center;overflow:hidden">${d.logo?`<img src="${d.logo}" alt="" style="width:100%;height:100%;object-fit:cover">`:icon('plus')}</span>
+      brand:()=>`<label class="upload"><input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" id="logo"><span class="ic" style="width:46px;height:46px;border-radius:14px;background:var(--glass-2);display:grid;place-items:center;overflow:hidden">${(d.logo&&(safeLogo(d.logo)||/^data:image\//.test(d.logo)))?`<img src="${esc(d.logo)}" alt="" style="width:100%;height:100%;object-fit:cover">`:icon("plus")}</span>
           <span class="tx"><b style="color:var(--ice-hi);display:block">الشعار</b><span class="small muted">PNG أو JPG مربع، 512×512 مثالي</span></span></label>
         ${d.logo?`<button class="btn btn-ghost btn-sm" id="rmLogo">${icon('trash')} إزالة الشعار</button>`:''}
         <div class="field"><label>اسم النشاط على البطاقة</label><input class="input" id="bname" maxlength="30" value="${esc(S.business.name)}"></div>`,
@@ -1098,7 +1141,7 @@ route('app/designer',()=>{
     $('#undo',root).onclick=()=>{ if(hi>0){hi--;restore();} };
     $('#redo',root).onclick=()=>{ if(hi<hist.length-1){hi++;restore();} };
     $('#draft',root).onclick=()=>{ save(); toast('تم حفظ المسودة'); };
-    $('#pub',root).onclick=()=>{ d.published=true; save(); toast('تم نشر التصميم ✅'); };
+    $('#pub',root).onclick=()=>{ d.published=true; save(); walletClassSync(); toast('تم نشر التصميم ✅'); };
     pv(); drawPanel();
   }};
 });
@@ -1125,7 +1168,7 @@ route('app/branches',()=>({html:`<div class="view">
           <div class="row between"><div><b style="color:var(--ice-hi);font-size:16px">${esc(b.name)}</b><div class="small muted">${esc(b.address||'بدون عنوان')}</div></div><span class="pill ${b.active?'ok':''}"><span class="dot"></span>${b.active?'نشط':'معطّل'}</span></div>
           ${b.msg?`<div class="notif" style="animation:none"><div class="ap" style="background:${S.design.bg};color:${S.design.fg}">📍</div><div class="nt"><b>إشعار القرب <em>${esc(S.business.name)}</em></b>${esc(b.msg)}</div></div>`:''}
           <div class="row between"><div><b style="color:var(--ice-hi);font-size:14px">تذكير العملاء القريبين</b><div class="tiny muted">${b.lat==null?'أضف إحداثيات الفرع لتفعيله. ':''}تظهر بطاقتهم على شاشة القفل عند اقترابهم؛ المسافة تحددها Google.</div></div><button class="switch ${b.nearby?'on':''}" data-nb="${b.id}" aria-label="تذكير القرب"></button></div>
-          <div class="row"><button class="btn btn-ghost btn-sm" data-edit="${b.id}">${icon('edit')} تعديل</button><button class="btn btn-ghost btn-sm" data-tog="${b.id}">${b.active?'تعطيل':'تفعيل'}</button>${b.maps?`<a class="btn btn-ghost btn-sm" href="${esc(b.maps)}" target="_blank" rel="noopener">${icon('pin')} الخريطة</a>`:''}</div>
+          <div class="row"><button class="btn btn-ghost btn-sm" data-edit="${b.id}">${icon('edit')} تعديل</button><button class="btn btn-ghost btn-sm" data-tog="${b.id}">${b.active?'تعطيل':'تفعيل'}</button>${safeHttps(b.maps)?`<a class="btn btn-ghost btn-sm" href="${esc(safeHttps(b.maps))}" target="_blank" rel="noopener">${icon('pin')} الخريطة</a>`:''}</div>
         </div>`).join('')
         :`<div class="empty"><div class="ic">${icon('store')}</div><b>لا توجد فروع بعد</b><span>أضف الفرع اللي يكسب فيه العملاء أختامهم.</span><button class="btn btn-primary btn-sm" style="margin-top:8px" id="add2">${icon('plus')} إضافة فرع</button></div>`;
       $('#add2',root)&&($('#add2',root).onclick=()=>branchSheet(null,draw));
@@ -1260,7 +1303,7 @@ route('join',(q,slug)=>({html:loadingView,async mount(root){
     root.innerHTML=`<div class="view" style="background:linear-gradient(180deg, ${d.bg} 0, ${d.bg} 210px, var(--sapphire) 210px)">
       <div class="body" style="padding-top:28px">
         <div class="join-hero" style="color:${d.fg}">
-          <div class="logo" style="background:${d.accent};color:${d.bg}">${d.logo?`<img src="${esc(d.logo)}" alt="">`:esc((b.name||'م').trim()[0])}</div>
+          <div class="logo" style="background:${d.accent};color:${d.bg}">${(d.logo&&safeLogo(d.logo))?`<img src="${esc(safeLogo(d.logo))}" alt="">`:esc((b.name||'م').trim()[0])}</div>
           <h2 class="h-lg" style="color:${d.fg}">انضم لبرنامج ${esc(b.name)}</h2>
           <p class="small" style="opacity:.85">${p.type==='points'?`اجمع ${fmt(p.required)} نقطة`:`اجمع ${fmt(p.required)} أختام`} واحصل على ${esc(rewardTextFor(p,b.currency))} 🎁</p>
         </div>
@@ -1271,8 +1314,8 @@ route('join',(q,slug)=>({html:loadingView,async mount(root){
         <p class="tiny muted center">مدعوم من <a href="#/" class="link">محلي</a> · بدون تطبيق، البطاقة تُحفظ في Google Wallet</p>
       </div></div>`;
     const local=!S.cloud && S.user && S.business.slug===slug;
-    const phoneField=`<div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" autocomplete="tel-national"></div></div>`;
-    const pwField=(m)=>`<div class="field"><label>كلمة المرور</label><input class="input ltr" style="text-align:left" name="password" type="password" required minlength="6" autocomplete="${m==='new'?'new-password':'current-password'}" placeholder="6 أحرف على الأقل"><span class="hint">${m==='new'?'تستخدمها لفتح بطاقتك من أي جهاز.':''}</span></div>`;
+    const phoneField=`<div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required autocomplete="tel-national"></div></div>`;
+    const pwField=(m)=>`<div class="field"><label>كلمة المرور</label><input class="input ltr" style="text-align:left" name="password" type="password" required minlength="8" autocomplete="${m==='new'?'new-password':'current-password'}" placeholder="8 أحرف على الأقل"><span class="hint">${m==='new'?'تستخدمها لفتح بطاقتك من أي جهاز.':''}</span></div>`;
     const formHTML=m=>m==='new'?`<form id="jf" class="stack">
         <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
         <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
@@ -1284,7 +1327,8 @@ route('join',(q,slug)=>({html:loadingView,async mount(root){
     let mode='new';
     const draw=()=>{ $('#jfHost',root).innerHTML=formHTML(mode); $('#jf',root).onsubmit=submit; };
     const submit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
-      const phone=fd.get('phone').replace(/\s/g,''), pw=fd.get('password');
+      const phone=normPhone(fd.get('phone')), pw=fd.get('password');
+      if(!validPhone(phone)){ btn.disabled=false; return toast('رقم الجوال غير صحيح (من 6 إلى 15 رقماً)'); }
       try{
         let code;
         if(local){
@@ -1314,6 +1358,7 @@ route('join/done',(q,slug)=>({html:loadingView,async mount(root){
     if(!root.isConnected) return;
     if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView('لم نجد بطاقتك',`#/join/${slug}?new=1`,'سجّل من جديد'); return; }
     const {b,d,p}=card.pub;
+    if(b.slug!==slug){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView('هذه البطاقة ليست لهذا المحل',`#/join/${slug}?new=1`,'سجّل من جديد'); return; }
     localStorage.setItem(memberKey(slug),card.code);
     document.title=`بطاقتك في ${b.name}`;
     root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
@@ -1403,14 +1448,23 @@ function render(){
 }
 window.addEventListener('hashchange',render);
 
+function clearDeviceData(){ localStorage.removeItem(STORE_KEY); Object.keys(localStorage).filter(k=>k.startsWith('mahalli:m:')).forEach(k=>localStorage.removeItem(k)); }
+const fatalView = msg => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('shield')}</div><b>تعذّر تحميل حسابك</b><span>${esc(msg)}</span>
+  <button class="btn btn-primary btn-sm" id="retry" style="margin-top:8px">إعادة المحاولة</button><button class="btn btn-ghost btn-sm" id="fatalOut">تسجيل الخروج</button></div></div></div>`;
 async function boot(){
   $('#screen').replaceChildren(Object.assign(document.createElement('div'),{className:'host',innerHTML:loadingView}));
   if(SB){
     try{
       const {data}=await SB.auth.getSession();
       if(data.session) await loadCloud(data.session.user);
-    }catch(e){ console.error(e); S=freshState(); toast(errMsg(e)); }
-    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); render(); } });
+    }catch(e){
+      console.error(e); S=freshState();
+      const host=document.createElement('div'); host.className='host'; host.innerHTML=fatalView(errMsg(e)); $('#screen').replaceChildren(host);
+      $('#retry',host).onclick=()=>boot();
+      $('#fatalOut',host).onclick=async()=>{ try{ await SB.auth.signOut(); }catch(_){} clearDeviceData(); S=freshState(); go('#/'); render(); };
+      return;
+    }
+    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); toast('انتهت الجلسة، سجّل دخولك من جديد'); go('#/auth'); } });
   }
   render();
 }
