@@ -20,6 +20,7 @@ const rpc={
   add_customer:a=>{ const c={id:uuid(),business_id:a.p_business,code:'M-'+crypto.randomBytes(5).toString('hex').toUpperCase(),first_name:a.p_first,last_name:a.p_last,phone:a.p_phone,phone_cc:a.p_cc,email:a.p_email||'',birthday:a.p_birthday,gender:a.p_gender,balance:0,earned:0,rewards:0,redeemed:0,source:'manual',joined_at:new Date().toISOString(),last_visit:null}; db.customers.push(c); return c; },
   update_customer:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); if(!c) throw new Error('not allowed'); c.first_name=a.p_first; c.last_name=a.p_last; return c; },
   delete_customer:a=>{ db.customers=db.customers.filter(x=>x.id!==a.p_customer); return null; },
+  expire_business:()=>null,
   earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
   redeem:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); c.rewards--; c.redeemed++; return c; },
   public_program:a=>pub(bizOf(a.p_slug)),

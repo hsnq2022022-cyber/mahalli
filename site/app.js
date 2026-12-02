@@ -344,6 +344,7 @@ async function loadCloud(user){
     }else biz=await createBusiness(user);
   }
   const bid=biz.id;
+  await SB.rpc('expire_business',{p_business:bid});   // apply stamp/reward expiry before reading balances (errors ignored: older servers)
   const q=(tt)=>SB.from(tt).select('*').eq('business_id',bid);
   const [prog,des,br,tm,cu,ev,ca,sg]=await Promise.all([
     q('programs').maybeSingle(), q('card_designs').maybeSingle(), q('branches').order('created_at'), q('team_members').order('created_at'),
