@@ -405,9 +405,19 @@ function walletPush(c){   // fire-and-forget: refresh the member's pass after a 
 }
 
 /* ---------- public (anonymous) reads for the customer page ---------- */
-const pubFromRpc = j => j && j.program && ({b:{name:j.name,slug:j.slug,country:j.country,currency:j.currency},
+const pubFromRpc = j => j && j.program && ({b:{name:j.name,slug:j.slug,country:j.country,currency:j.currency,defaultLang:j.default_lang,langs:Array.isArray(j.langs)?j.langs:null},
   d:{shape:j.design.shape,bg:safeColor(j.design.bg,'#0F52BA'),fg:safeColor(j.design.fg,'#EEF5FB'),accent:safeColor(j.design.accent,'#A6C5D7'),emoji:j.design.emoji,logo:safeLogo(j.design.logo_url)},
   p:{type:j.program.type,required:j.program.required,rewardType:j.program.reward_type,rewardValue:j.program.reward_value,rewardName:j.program.reward_name}});
+// customer pages follow the shop's language settings: only the offered languages, starting with the shop's default
+// unless the visitor explicitly chose an offered one. Returns the offered list (the switcher is hidden when there is one).
+function applyShopLang(b){
+  const offered=(Array.isArray(b.langs)&&b.langs.length?b.langs:LANGS).filter(l=>LANGS.includes(l));
+  if(!offered.length) return LANGS;
+  const ex=storedExplicit();
+  const want=ex&&offered.includes(ex)?ex:(offered.includes(b.defaultLang)?b.defaultLang:offered[0]);
+  if(want!==LANG){ LANG=want; applyDocLang(); }
+  return offered;
+}
 async function fetchPublic(slug){
   if(!S.cloud && S.user && S.business.slug===slug) return {b:S.business,d:S.design,p:S.program};   // local demo account
   if(!SB) return null;
@@ -1173,6 +1183,7 @@ route('app/more',()=>({html:`<div class="view">
         ${[['app/program','gift',t('r_app_more.4'),t('r_app_more.5')],['app/designer','palette',t('r_app_more.6'),t('r_app_more.7')],['app/branches','pin',t('r_app_more.8'),`${fmt(S.branches.length)} ${t('r_app_more.9')}`],['app/team','team',t('r_app_more.10'),`${fmt(S.team.length)} ${t('r_app_more.11')}`],['app/segments','target',t('r_app_more.12'),`${fmt(S.segments.length)} ${t('r_app_more.13')}`],['app/reports','chart',t('r_app_more.rep'),t('r_app_more.repd')],['app/settings','sliders',t('r_app_more.14'),t('r_app_more.15')],['app/subscription','wallet',t('r_app_more.16'),t('r_app_more.17')]]
           .map(([h,i,tt,s])=>`<a class="li" href="#/${h}"><span class="ic">${icon(i)}</span><span class="tx"><b>${tt}</b><span>${s}</span></span>${icon('chev','chev')}</a>`).join('')}
       </div>`:''}
+      ${S.role==='manager'?`<div class="list"><a class="li" href="#/app/reports"><span class="ic">${icon('chart')}</span><span class="tx"><b>${t('r_app_more.rep')}</b><span>${t('r_app_more.repd')}</span></span>${icon('chev','chev')}</a></div>`:''}
       <div class="section-t"><h3>${t('r_app_more.21')}</h3></div>
       <div class="list">
         <a class="li" href="#/join/${esc(S.business.slug)}"><span class="ic">${icon('eye')}</span><span class="tx"><b>${t('r_app_more.22')}</b><span>${t('r_app_more.23')}</span></span>${icon('chev','chev')}</a>
@@ -1467,10 +1478,11 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
     if(!root.isConnected) return;
     if(!pub){ root.innerHTML=unavailableView(S.cloud&&S.business.slug===slug?t('r_join.1'):t('r_join.2')); return; }
     const {b,d,p}=pub;
+    const offered=applyShopLang(b);
     document.title=`${t('r_join.3')} ${b.name}`;
     root.innerHTML=`<div class="view" style="background:linear-gradient(180deg, ${d.bg} 0, ${d.bg} 210px, var(--sapphire) 210px)">
       <div class="body" style="padding-top:28px">
-        <div class="join-lang">${langSwitchHTML()}</div>
+        <div class="join-lang">${offered.length>1?langSwitchHTML():''}</div>
         <div class="join-hero" style="color:${d.fg}">
           <div class="logo" style="background:${d.accent};color:${d.bg}">${(d.logo&&safeLogo(d.logo))?`<img src="${esc(safeLogo(d.logo))}" alt="">`:esc((b.name||t('r_join.4')).trim()[0])}</div>
           <h2 class="h-lg" style="color:${d.fg}">${t('r_join.3')} ${esc(b.name)}</h2>
@@ -1528,10 +1540,11 @@ route('join/done',(q,slug)=>({html:loadingView(),async mount(root){
     if(!root.isConnected) return;
     if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.1'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
     const {b,d,p}=card.pub;
+    const offered=applyShopLang(b);
     if(b.slug!==slug){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.3'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
     document.title=`${t('r_join_done.4')} ${b.name}`;
     root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
-        <div class="join-lang join-lang-flow">${langSwitchHTML()}</div>
+        <div class="join-lang join-lang-flow">${offered.length>1?langSwitchHTML():''}</div>
         <div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
           <h2 class="h-lg">${t('r_join_done.7',{p0:esc(card.first)})}</h2>
           <p class="small muted">${t('r_join_done.8')}</p></div>
@@ -1590,6 +1603,7 @@ route('terms',()=>legalPage(t('r_terms.1'),`
 const dropInvite=()=>localStorage.setItem('mahalli:invite','');   // consumed or invalid: never retried on the next login
 const isOwner=()=>!S.role||S.role==='owner';
 const STAFF_ROUTES=['app/customers','app/scan','app/more'];
+const staffMay=key=>STAFF_ROUTES.includes(key)||(S.role==='manager'&&key==='app/reports');
 const TABS=[['app/home','home',tl('TABS.1')],['app/customers','users',tl('TABS.2')],['app/scan','scan',''],['app/campaigns','megaphone',tl('TABS.3')],['app/more','grid',tl('TABS.4')]];
 let current=null;
 function go(h){ if(location.hash===h) render(); else location.hash=h; }
@@ -1606,7 +1620,7 @@ function render(){
   const {key,q,slug}=parse();
   if(key.startsWith('app/')&&!S.user){ return go('#/auth'); }
   if(key.startsWith('app/')&&!S.onboarded){ return go('#/onboard/1'); }
-  if(key.startsWith('app/')&&S.cloud&&!isOwner()&&!STAFF_ROUTES.includes(key)) return go('#/app/customers');
+  if(key.startsWith('app/')&&S.cloud&&!isOwner()&&!staffMay(key)) return go('#/app/customers');
   const fn=routes[key]||routes[''];
   const v=fn(q,slug);
   current=v;
