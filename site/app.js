@@ -526,15 +526,55 @@ async function addCustomer(data){
     email:data.email||'',birthday:data.birthday||'',gender:data.gender||'',balance:0,earned:0,rewards:0,redeemed:0,joined:Date.now(),lastVisit:null,source:data.source||'manual'};
   S.customers.unshift(c); S.events.push({id:uid(),cid:c.id,kind:'join',at:Date.now()}); save(); return c;
 }
-const pendingReq=new Map();   // action key -> request id still awaiting a definite answer
-const reqId=key=>{ if(!pendingReq.has(key)) pendingReq.set(key,uid()); return pendingReq.get(key); };
-const reqSettled=(key,err)=>{ if(!err||!/failed to fetch|networkerror|load failed|network request|timeout/i.test(String(err.message||err))) pendingReq.delete(key); };
-async function earn(c,amount=1){
+/* ---------- Operation identity for earn / redeem ----------
+   Every logical operation gets its own request id (never derived from customer/amount).
+   * Pressing again inside the same operation after a network failure is a RETRY: same id (the server applies it once).
+   * Any NEW operation first settles earlier unresolved operations of that customer on the server (resolve_request,
+     same row lock as earn/redeem): 'applied' -> reported to the cashier, not repeated and not claimed as the new one;
+     'cancelled' -> the server tombstoned that id, so it can never apply later; the new operation gets a fresh id.
+   Unresolved operations are kept in sessionStorage, so a reload or a closed sheet cannot silently drop them. */
+const OPS_KEY='mahalli:ops';
+const opsLoad=()=>{ try{ const v=JSON.parse(sessionStorage.getItem(OPS_KEY)||'[]'); return Array.isArray(v)?v:[]; }catch(e){ return []; } };
+const opsSave=list=>{ try{ sessionStorage.setItem(OPS_KEY,JSON.stringify(list)); }catch(e){ /* storage unavailable */ } };
+const opKeep=op=>opsSave([...opsLoad().filter(o=>o.id!==op.id),op]);
+const opDrop=id=>opsSave(opsLoad().filter(o=>o.id!==id));
+const isNetErr=e=>/failed to fetch|networkerror|load failed|network request|timeout|fetch failed/i.test(String((e&&(e.message||e.details))||e||''));
+// false = do not start a new operation now (a previous one was applied, or its state is unknown)
+async function settlePrevious(c,kind){
+  for(const op of opsLoad().filter(o=>o.cid===c.id&&o.kind===kind)){
+    let res;
+    try{ const {data,error}=await SB.rpc('resolve_request',{p_customer:c.id,p_request_id:op.id}); if(error) throw error; res=data; }
+    catch(e){ toast(t('op.unknown')); return false; }
+    opDrop(op.id);
+    if(res&&res.customer) Object.assign(c,mapCustomer(res.customer));
+    if(res&&res.status==='applied'){ toast(t(kind==='redeem'?'op.prevRedeem':'op.prevEarn')); return false; }
+  }
+  return true;
+}
+// ctx = one serve sheet. ctx.op is the operation that may be retried; ctx.inflight blocks double submission.
+async function runOp(ctx,kind,c,amount,send){
+  if(!isCloud()) return {ok:true,out:await send(null)};
+  if(ctx.inflight) return ctx.inflight;
+  const work=(async()=>{
+    const retry=!!(ctx.op&&ctx.op.kind===kind&&ctx.op.amount===amount&&ctx.op.cid===c.id);
+    if(!retry){
+      ctx.op=null;
+      if(!(await settlePrevious(c,kind))) return {stopped:true};
+      ctx.op={id:uid(),kind,cid:c.id,amount,at:Date.now()};
+    }
+    const op=ctx.op;
+    try{ const out=await send(op.id); opDrop(op.id); ctx.op=null; return {ok:true,out}; }
+    catch(e){ if(isNetErr(e)) opKeep(op); else { opDrop(op.id); ctx.op=null; } throw e; }
+  })();
+  ctx.inflight=work;
+  try{ return await work; } finally{ ctx.inflight=null; }
+}
+async function earn(c,amount=1,requestId=null){
   if(isCloud()){
     const before=c.rewards;
-    const key=`earn:${c.id}:${amount}`; let r, error;
-    try{ ({data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount,p_request_id:reqId(key)})); }catch(e){ error=e; }
-    reqSettled(key,error); if(error) throw error;
+    let r, error;
+    try{ ({data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount,p_request_id:requestId})); }catch(e){ error=e; }
+    if(error) throw error;
     Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now(),local:true});
     walletPush(c);
     return Math.max(0,c.rewards-before);
@@ -545,11 +585,11 @@ async function earn(c,amount=1){
   S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now()}); save();
   return newRewards;
 }
-async function redeem(c){
+async function redeem(c,requestId=null){
   if(isCloud()){
-    const key=`redeem:${c.id}`; let r, error;
-    try{ ({data:r,error}=await SB.rpc('redeem',{p_customer:c.id,p_request_id:reqId(key)})); }catch(e){ error=e; }
-    reqSettled(key,error); if(error) throw error;
+    let r, error;
+    try{ ({data:r,error}=await SB.rpc('redeem',{p_customer:c.id,p_request_id:requestId})); }catch(e){ error=e; }
+    if(error) throw error;
     Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now(),local:true}); walletPush(c); return true;
   }
   if(c.rewards<1) return false;
@@ -1064,11 +1104,13 @@ function serveCustomer(c,after){
   openSheet(esc(fullName(c)),`<div id="srv">${render()}</div>`,
     `<button class="btn btn-ghost" data-close-sheet>${t('serveCustomer.8')}</button><button class="btn btn-primary" id="go">${icon('check')} ${pts?t('serveCustomer.6'):t('serveCustomer.7')}</button>`,
     sh=>{
-      let n=1;
+      let n=1; const ctx={op:null,inflight:null};
+      const opErr=e=>toast(isNetErr(e)?t('op.retry'):errMsg(e));
       const wire=()=>{
         $('#inc',sh)&&($('#inc',sh).onclick=()=>{n=Math.min(10,n+1);$('#n',sh).textContent=n;});
         $('#dec',sh)&&($('#dec',sh).onclick=()=>{n=Math.max(1,n-1);$('#n',sh).textContent=n;});
-        $('#redeem',sh)&&($('#redeem',sh).onclick=async()=>{ try{ await redeem(c); }catch(e){ return toast(errMsg(e)); } toast(t('serveCustomer.9')); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
+        $('#redeem',sh)&&($('#redeem',sh).onclick=async()=>{ let res; try{ res=await runOp(ctx,'redeem',c,1,id=>redeem(c,id)); }catch(e){ return opErr(e); }
+          if(res.stopped){ $('#srv',sh).innerHTML=render(); wire(); after&&after(); return; } toast(t('serveCustomer.9')); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
       };
       wire();
       $('#go',sh).onclick=async()=>{
@@ -1077,8 +1119,11 @@ function serveCustomer(c,after){
         if(pts){ const v=+($('#amt',sh).value||0); amount=Math.floor(v/(p.pointsPerUnit||1)); if(amount<1){ toast(t('serveCustomer.11')); return; } }
         const before=c.balance; let got;
         const goBtn=$('#go',sh); goBtn.disabled=true;
-        try{ got=await earn(c,amount); }catch(e){ goBtn.disabled=false; return toast(errMsg(e)); }
+        let res;
+        try{ res=await runOp(ctx,'earn',c,amount,id=>earn(c,amount,id)); }catch(e){ goBtn.disabled=false; return opErr(e); }
         goBtn.disabled=false;
+        if(res.stopped){ $('#srv',sh).innerHTML=render(); wire(); after&&after(); return; }
+        got=res.out;
         $('#srv',sh).innerHTML=render(got?-1:Math.min(before+amount-1,p.required-1)); wire();
         toast(got?`${t('serveCustomer.15',{p0:got>1?fmt(got)+t('serveCustomer.12'):t('serveCustomer.13')})} 🎉`:`${t('serveCustomer.14')} ${fmt(amount)} ${unitLabel()}`);
         after&&after();

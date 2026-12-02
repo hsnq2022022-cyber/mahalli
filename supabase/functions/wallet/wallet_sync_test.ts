@@ -1,5 +1,5 @@
 // deno test supabase/functions/wallet/wallet_sync_test.ts
-import { syncPendingCards, type SyncDeps } from './wallet_sync.ts';
+import { AuthError, syncPendingCards, type SyncDeps } from './wallet_sync.ts';
 
 const assertEquals = (a: unknown, b: unknown, msg = '') => {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
@@ -11,6 +11,7 @@ function fakeDb(ids: string[]) {
   const log: string[] = [];
   return {
     rows, log,
+    release: async (id: string) => { rows.get(id)!.leased = false; log.push(`release ${id}`); },
     claim: async (n: number) => [...rows].filter(([, r]) => r.dirty && !r.leased).slice(0, n).map(([id, r]) => { r.leased = true; return { id, version: r.version }; }),
     done: async (id: string, v: number, note: string | null) => { const r = rows.get(id)!; if (r.version === v) r.dirty = false; r.attempts = 0; r.error = note; r.leased = false; log.push(`done ${id}`); },
     failed: async (id: string, why: string) => { const r = rows.get(id)!; r.attempts++; r.error = why; r.leased = false; log.push(`failed ${id} ${why}`); },
@@ -78,4 +79,28 @@ Deno.test('a failure on one card does not stop the others', async () => {
   const db = fakeDb(['a', 'b']);
   await syncPendingCards(deps(db, async (c) => ({ status: c.id === 'a' ? 500 : 200 })));
   assertEquals([db.rows.get('a')!.dirty, db.rows.get('b')!.dirty], [true, false]);
+});
+
+Deno.test('token refused before any card request (preflight) -> nothing claimed, no attempt counted', async () => {
+  const db = fakeDb(['a', 'b']);
+  let claimed = false; const claim = db.claim;
+  const r = await syncPendingCards({ ...deps(db, async () => ({ status: 200 })), claim: async (n) => { claimed = true; return claim(n); },
+    preflight: () => Promise.reject(new AuthError('google_token_refused')) });
+  assertEquals([r.aborted, r.auth_error, r.claimed, claimed], [true, true, 0, false]);
+  assertEquals([...db.rows.values()].map((x) => [x.dirty, x.attempts, x.leased]), [[true, 0, false], [true, 0, false]]);
+});
+
+Deno.test('token lost mid-run -> remaining cards released, no attempt counted for any of them', async () => {
+  const db = fakeDb(['a', 'b', 'c']);
+  let n = 0;
+  const r = await syncPendingCards(deps(db, () => (++n === 1 ? Promise.resolve({ status: 200 }) : Promise.reject(new AuthError()))));
+  assertEquals([r.synced, r.aborted, r.auth_error], [1, true, true]);
+  assertEquals([db.rows.get('a')!.dirty, db.rows.get('b')!.attempts, db.rows.get('c')!.attempts], [false, 0, 0]);
+  assertEquals([db.rows.get('b')!.leased, db.rows.get('c')!.leased], [false, false]);
+});
+
+Deno.test('a customer-specific transient failure still counts an attempt (normal retry kept)', async () => {
+  const db = fakeDb(['a']);
+  await syncPendingCards({ ...deps(db, () => Promise.reject(new TypeError('connection reset'))), preflight: async () => {} });
+  assertEquals([db.rows.get('a')!.dirty, db.rows.get('a')!.attempts, db.rows.get('a')!.error], [true, 1, 'network_error']);
 });

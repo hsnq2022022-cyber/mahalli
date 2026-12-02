@@ -48,7 +48,7 @@ const rpc={
   const rtPush=(table,type,record)=>{ if(!rt) throw new Error('realtime not joined');
     const ids=rt.pc.filter(c=>c.table===table&&(c.event===type||c.event==='*')).map(c=>c.id);
     rt.ws.send(JSON.stringify([rt.jr,null,rt.topic,'postgres_changes',{ids,data:{schema:'public',table,commit_timestamp:new Date().toISOString(),type,columns:[],record,old_record:{},errors:null}}])); };
-  let stored=null; const errs=[]; const earnReqs=[]; let dropNextEarn=false; p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
+  let stored=null; const errs=[]; const opLog=[]; const fault={}; const applied=new Map(); const tombs=new Set(); p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
   p.on('console',m=>{ if(m.type()==='error'&&!/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await ctx.route(/supabase\.co/,async route=>{
     const req=route.request(), u=new URL(req.url()), m=req.method();
@@ -65,7 +65,22 @@ const rpc={
     if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
     if(path.endsWith('/rpc/claim_team_invite')){ const r=db.team_members.find(x=>x.invite_code&&x.invite_code===String(body.p_code).toUpperCase()&&!x.user_id);
       if(!r||!authUser) return route.fulfill(J({message:'invalid_invite',code:'P0001'},400)); r.user_id=authUser.id; r.invite_code=null; return route.fulfill(J(r.business_id)); }
-    if(path.endsWith('/rpc/earn')){ earnReqs.push(body.p_request_id||null); if(dropNextEarn){ dropNextEarn=false; return route.abort('failed'); } }
+    // earn / redeem / resolve_request with the server's idempotency + tombstone rules; fault injection:
+    //   fault[fn]={mode:'before'} request lost before the server sees it; {mode:'after'} applied, answer lost; {delay:ms}
+    const opFn=path.split('/').pop();
+    if(path.includes('/rest/v1/rpc/')&&['earn','redeem','resolve_request'].includes(opFn)){
+      const rid=body.p_request_id||null; opLog.push({fn:opFn,rid,cid:body.p_customer});
+      const f=fault[opFn];
+      if(f&&f.mode==='before'){ delete fault[opFn]; return route.abort('failed'); }
+      if(f&&f.delay) await new Promise(r=>setTimeout(r,f.delay));
+      const cust=db.customers.find(x=>x.id===body.p_customer); let result;
+      if(opFn==='resolve_request'){ const a=applied.get(rid); if(a) result={status:'applied',kind:a,customer:cust}; else { tombs.add(rid); result={status:'cancelled',customer:cust}; } }
+      else if(rid&&tombs.has(rid)) return route.fulfill(J({message:'request_cancelled',code:'P0001'},400));
+      else if(rid&&applied.has(rid)) result=cust;
+      else { try{ result=rpc[opFn](body); }catch(e){ return route.fulfill(J({message:e.message,code:'P0001'},400)); } if(rid) applied.set(rid,opFn); }
+      if(f&&f.mode==='after'){ delete fault[opFn]; return route.abort('failed'); }
+      if(f) delete fault[opFn];
+      return route.fulfill(J(result)); }
     if(path.startsWith('/rest/v1/rpc/')){ const fn=path.split('/').pop(); try{ return route.fulfill(J(rpc[fn](body))); }catch(e){ return route.fulfill(J({message:e.message,code:'P0001'},400)); } }
     if(path.startsWith('/rest/v1/')){ const t=path.split('/').pop(); const single=(req.headers()['accept']||'').includes('pgrst.object');
       if(m==='GET'){ const rows=filt(db[t],u.searchParams); return route.fulfill(J(single?(rows[0]||{}):rows)); }
@@ -111,15 +126,65 @@ const rpc={
     await p.waitForTimeout(400);
     const after=await p.evaluate(()=>({n:S.events.length,local:S.events.filter(e=>e.local).length}));
     if(after.n!==before+1||after.local!==localsBefore-1) throw new Error('duplicate or unmatched event: '+JSON.stringify({before,...after})); });
-  await step('stamp retried after a network failure reuses the same request_id (no double stamp)',async()=>{
-    await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
-    const n0=earnReqs.length; dropNextEarn=true;
-    await p.click('#list .li >> nth=0'); await p.click('#stamp'); await p.click('#go'); await p.waitForTimeout(600);
-    await p.click('#go'); await p.waitForTimeout(800);
-    const ids=earnReqs.slice(n0); if(ids.length!==2||!ids[0]||ids[0]!==ids[1]) throw new Error('request ids: '+JSON.stringify(ids));
-    await p.click('#go'); await p.waitForTimeout(600);
-    const third=earnReqs[earnReqs.length-1]; if(third===ids[0]) throw new Error('a new stamp reused the old request id');
-    await p.keyboard.press('Escape'); });
+  // ---------- operation identity (earn / redeem) ----------
+  const sara=()=>db.customers.find(x=>x.first_name==='Sara');
+  const serveSara=async()=>{ await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
+    await p.click(`#list [data-c="${sara().id}"]`); await p.click('#stamp'); await p.waitForSelector('#go'); };
+  const closeSheet=async()=>{ await p.evaluate(()=>closeSheet()); };
+  const since=(n,fn)=>opLog.slice(n).filter(x=>!fn||x.fn===fn);
+  const settle=()=>p.waitForTimeout(700);
+  await step('op 1: network failure (applied, answer lost) then retry -> same request_id, counted once',async()=>{
+    const b0=sara().balance, n0=opLog.length; fault.earn={mode:'after'};
+    await serveSara(); await p.click('#go'); await p.waitForSelector('text=may or may not have been saved'); await settle();
+    await p.click('#go'); await settle();
+    const ids=since(n0,'earn').map(x=>x.rid); if(ids.length!==2||!ids[0]||ids[0]!==ids[1]) throw new Error('ids '+JSON.stringify(ids));
+    if(sara().balance-b0!==1) throw new Error('applied '+(sara().balance-b0)+' times'); await closeSheet(); });
+  await step('op 2a: new visit after an unresolved request that never reached the server -> tombstoned, fresh id',async()=>{
+    const b0=sara().balance, n0=opLog.length; fault.earn={mode:'before'};
+    await serveSara(); await p.click('#go'); await p.waitForSelector('text=may or may not have been saved'); await settle(); await closeSheet();
+    await serveSara(); await p.click('#go'); await settle();
+    const calls=since(n0); const old=calls[0].rid, res=calls.find(x=>x.fn==='resolve_request'), neu=calls.filter(x=>x.fn==='earn').pop().rid;
+    if(!res||res.rid!==old) throw new Error('previous request not resolved first: '+JSON.stringify(calls));
+    if(neu===old||!tombs.has(old)) throw new Error('fresh id / tombstone missing');
+    if(sara().balance-b0!==1) throw new Error('balance moved by '+(sara().balance-b0)); await closeSheet(); });
+  await step('op 2b: new visit after an unresolved request that WAS applied -> reported, not repeated, no false success',async()=>{
+    const b0=sara().balance, n0=opLog.length; fault.earn={mode:'after'};
+    await serveSara(); await p.click('#go'); await settle(); await closeSheet();
+    await serveSara(); await p.click('#go'); await p.waitForSelector('text=previous stamp for this customer was already saved'); await settle();
+    if(since(n0,'earn').length!==1) throw new Error('a second earn was sent: '+JSON.stringify(since(n0)));
+    if(sara().balance-b0!==1) throw new Error('balance moved by '+(sara().balance-b0));
+    await p.click('#go'); await settle();
+    const ids=since(n0,'earn').map(x=>x.rid); if(ids.length!==2||ids[0]===ids[1]) throw new Error('new stamp must get a fresh id '+JSON.stringify(ids));
+    if(sara().balance-b0!==2) throw new Error('second stamp not applied'); await closeSheet(); });
+  await step('op 3: two independent visits, same customer and amount -> different ids',async()=>{
+    const n0=opLog.length; await serveSara(); await p.click('#go'); await settle(); await closeSheet();
+    await serveSara(); await p.click('#go'); await settle(); await closeSheet();
+    const ids=since(n0,'earn').map(x=>x.rid); if(ids.length!==2||ids[0]===ids[1]) throw new Error('ids '+JSON.stringify(ids)); });
+  await step('op 4: double submission of the same operation -> one request id',async()=>{
+    sara().rewards=2; await p.evaluate(id=>{ const c=S.customers.find(x=>x.id===id); c.rewards=2; },sara().id);
+    const n0=opLog.length; fault.earn={delay:500};
+    await serveSara(); await p.evaluate(()=>{ const b=document.querySelector('#go'); b.click(); b.click(); }); await p.waitForTimeout(1000);
+    fault.redeem={delay:500}; await p.evaluate(()=>{ const b=document.querySelector('#redeem'); b.click(); b.click(); }); await p.waitForTimeout(1000);
+    for(const fn of ['earn','redeem']){ const ids=since(n0,fn).map(x=>x.rid); if(!ids.length||new Set(ids).size!==1) throw new Error(fn+' ids '+JSON.stringify(ids)); }
+    await closeSheet(); });
+  await step('op 5: redemption retry after a lost answer -> same id, one reward used',async()=>{
+    sara().rewards=1; await p.evaluate(id=>{ S.customers.find(x=>x.id===id).rewards=1; },sara().id);
+    const r0=sara().redeemed, n0=opLog.length; fault.redeem={mode:'after'};
+    await serveSara(); await p.click('#redeem'); await p.waitForSelector('text=may or may not have been saved'); await settle();
+    await p.click('#redeem'); await settle();
+    const ids=since(n0,'redeem').map(x=>x.rid); if(ids.length!==2||ids[0]!==ids[1]) throw new Error('ids '+JSON.stringify(ids));
+    if(sara().redeemed-r0!==1) throw new Error('redeemed '+(sara().redeemed-r0)+' times'); await closeSheet(); });
+  await step('op 6: page reload with an unresolved operation -> resolved on the server, no silent reuse, no false success',async()=>{
+    const b0=sara().balance, n0=opLog.length; fault.earn={mode:'after'};
+    await serveSara(); await p.click('#go'); await settle();
+    const old=since(n0,'earn')[0].rid;
+    await p.reload(); await p.waitForFunction(()=>typeof S!=='undefined'&&S.cloud&&S.customers.length>0);
+    if(!(await p.evaluate(o=>opsLoad().some(x=>x.id===o),old))) throw new Error('unresolved operation lost on reload');
+    await serveSara(); await p.click('#go'); await p.waitForSelector('text=previous stamp for this customer was already saved'); await settle();
+    const after=since(n0); if(after.filter(x=>x.fn==='earn'&&x.rid===old).length!==1) throw new Error('old id reused after reload');
+    if(after.filter(x=>x.fn==='earn').length!==1) throw new Error('an extra earn was sent');
+    if(sara().balance-b0!==1) throw new Error('balance moved by '+(sara().balance-b0));
+    if(await p.evaluate(()=>opsLoad().length)) throw new Error('resolved operation still pending'); await closeSheet(); });
   await step('campaign (wallet off)',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','hello'); await p.click('#sendC'); await p.waitForSelector('text=requires Google Wallet to be activated first'); });
   await step('campaign over WhatsApp: one prefilled link per customer',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','Weekend offer');
     await p.click('#waC'); await p.waitForSelector('#waList a[href^="https://wa.me/964"]');

@@ -14,9 +14,10 @@ check() { if [ "$2" = "$3" ]; then echo "PASS  $1"; else echo "FAIL  $1  (expect
 Q -f loadtest/db/00-supabase-stubs.sql >/dev/null 2>&1
 NEW1=supabase/migrations/20261202300000_loyalty_ledger_idempotency.sql
 NEW2=supabase/migrations/20261202310000_wallet_sync_reliability.sql
+NEW3=supabase/migrations/20261202320000_report_returning_excludes_deleted.sql
 # 1) everything BEFORE this work (production state)
 for f in supabase/migrations/*.sql; do
-  case $f in *logos_select*|$NEW1|$NEW2) continue;; esac
+  case $f in *logos_select*|$NEW1|$NEW2|$NEW3) continue;; esac
   Q -f "$f" >/dev/null 2>&1 || { echo "FAIL  migration $f"; exit 1; }
 done
 O=00000000-0000-4000-8000-0000000000a1; X=00000000-0000-4000-8000-0000000000d4
@@ -36,11 +37,11 @@ SNAP="select string_agg(code||':'||balance||'/'||rewards||'/'||redeemed||'/'||ea
 SNAPG="select string_agg(status||':'||coalesce(expires_at::text,'-'), ',' order by id) from reward_grants"
 before=$(Q -c "$SNAP"); beforeg=$(Q -c "$SNAPG"); beforee=$(Q -c "select count(*) from events")
 # 2) apply the new migrations to that data
-Q -f $NEW1 >/dev/null && Q -f $NEW2 >/dev/null || { echo "FAIL  applying new migrations"; exit 1; }
+Q -f $NEW1 >/dev/null && Q -f $NEW2 >/dev/null && Q -f $NEW3 >/dev/null || { echo "FAIL  applying new migrations"; exit 1; }
 check "migration keeps every balance/reward/redeemed/earned counter" "$(Q -c "$SNAP")" "$before"
 check "migration keeps every reward grant" "$(Q -c "$SNAPG")" "$beforeg"
 check "migration keeps every existing event" "$(Q -c "select count(*) from events")" "$beforee"
-Q -f $NEW1 >/dev/null 2>/tmp/rerun.err && Q -f $NEW2 >/dev/null 2>>/tmp/rerun.err; check "migrations re-run cleanly (idempotent DDL)" "$?" "0"; [ -s /tmp/rerun.err ] && grep -i error /tmp/rerun.err | head -2
+Q -f $NEW1 >/dev/null 2>/tmp/rerun.err && Q -f $NEW2 >/dev/null 2>>/tmp/rerun.err && Q -f $NEW3 >/dev/null 2>>/tmp/rerun.err; check "migrations re-run cleanly (idempotent DDL)" "$?" "0"; [ -s /tmp/rerun.err ] && grep -i error /tmp/rerun.err | head -2
 
 AS="select set_config('request.jwt.claim.sub','$O',false);"
 C4=$(Q -c "select id from customers where first_name='C4'"); C5=$(Q -c "select id from customers where first_name='C5'"); C6=$(Q -c "select id from customers where first_name='C6'")
@@ -131,6 +132,41 @@ check "after 20 failures it waits for the next change" "$(Q -c "select count(*) 
 Q -c "$AS select earn('$C5',1);" >/dev/null
 check "...and the next change re-arms it" "$(Q -c "select wallet_dirty||'/'||wallet_sync_attempts from customers where id='$C5'")" "true/0"
 out=$(psql $H -q -t -A $DB -c "set role authenticated; select claim_wallet_sync(1,120);" 2>&1); check "browsers cannot call the worker functions" "$(echo "$out" | grep -c 'permission denied')" "1"
+
+
+# ---------- resolve_request + tombstones ----------
+RA=66666666-6666-4666-8666-666666666666; RB=77777777-7777-4777-8777-777777777777
+Q -c "$AS select earn('$C6',1,'$RA');" >/dev/null
+check "resolve_request: applied request is reported as applied" "$(Q -c "$AS select resolve_request('$C6','$RA')->>'status'" | tail -1)" "applied"
+b0=$(Q -c "select balance from customers where id='$C6'")
+check "resolve_request: unknown request is cancelled" "$(Q -c "$AS select resolve_request('$C6','$RB')->>'status'" | tail -1)" "cancelled"
+out=$(Q -c "$AS select earn('$C6',1,'$RB');" 2>&1); check "a late copy of a cancelled request is refused" "$(echo "$out" | grep -c 'request_cancelled')" "1"
+out=$(Q -c "$AS select redeem('$C6','$RB');" 2>&1); check "...for redeem too" "$(echo "$out" | grep -c 'request_cancelled')" "1"
+check "...and nothing was applied" "$(Q -c "select balance from customers where id='$C6'")" "$b0"
+out=$(Q -c "select set_config('request.jwt.claim.sub','$X',false); select resolve_request('$C6','$RB');" 2>&1); check "another shop cannot resolve" "$(echo "$out" | grep -c 'not allowed')" "1"
+# race: earn and resolve for the same id at the same moment -> exactly one outcome, never both
+for k in 1 2 3 4 5 6; do
+  RR=$(Q -c "select gen_random_uuid()"); b1=$(Q -c "select balance from customers where id='$C6'")
+  ( psql $H -q -t -A $DB -c "$AS select earn('$C6',1,'$RR');" >/dev/null 2>&1 ) & ( psql $H -q -t -A $DB -c "$AS select resolve_request('$C6','$RR');" > /tmp/race_$k.out 2>&1 ) & wait
+  st=$(grep -o '"status": "[a-z]*"' /tmp/race_$k.out | cut -d'"' -f4); b2=$(Q -c "select balance from customers where id='$C6'")
+  ev=$(Q -c "select count(*) from events where request_id='$RR'"); tb=$(Q -c "select count(*) from request_tombstones where request_id='$RR'")
+  if [ "$st" = applied ]; then exp="1/0/$((b1+1))"; else exp="0/1/$b1"; fi
+  check "race $k (resolve said $st): event/tombstone/balance consistent" "$ev/$tb/$b2" "$exp"
+done
+
+# ---------- returning customers exclude deleted (customer_id NULL) ----------
+Q -c "$AS select add_customer((select id from businesses where slug='shop'),'R1','','7800000091','IQ','',null,null);" >/dev/null
+R1C=$(Q -c "select id from customers where first_name='R1'"); Q -c "$AS select earn('$R1C',1); select earn('$R1C',1); select delete_customer('$R1C');" >/dev/null
+nulls=$(Q -c "select count(*) from events where customer_id is null and kind='earn'")
+real=$(Q -c "select count(*) from (select customer_id from events where kind='earn' and customer_id is not null and business_id=(select id from businesses where slug='shop') group by 1 having count(*)>=2) x")
+oldf=$(Q -c "select count(*) from (select customer_id from events where kind='earn' and business_id=(select id from businesses where slug='shop') group by 1 having count(*)>=2) x")
+check "the old formula would have counted the anonymous group (test is discriminating)" "$oldf" "$((real+1))"
+check "deleted customer's visits are kept but not counted as a returning customer ($nulls anonymous visits)" "$(Q -c "$AS select business_report((select id from businesses where slug='shop'),30)->'totals'->>'returning'" | tail -1)" "$real"
+
+# ---------- wallet_sync_release ----------
+Q -c "update customers set wallet_lease_until=null, wallet_next_attempt_at=null, wallet_sync_attempts=0 where id='$C4'; $AS select earn('$C4',1);" >/dev/null
+Q -c "select claim_wallet_sync(10,120);" >/dev/null; Q -c "select wallet_sync_release('$C4');" >/dev/null
+check "release gives the lease back without counting an attempt" "$(Q -c "select (wallet_lease_until is null)||'/'||wallet_sync_attempts||'/'||wallet_dirty from customers where id='$C4'")" "true/0/true"
 
 echo "failures: $FAILS"
 psql $H -q postgres -c "drop database if exists $DB" >/dev/null 2>&1

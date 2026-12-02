@@ -91,7 +91,13 @@ begin
     where id = p_customer;
 end $$;
 
-revoke all on function public.claim_wallet_sync(int, int), public.wallet_sync_done(uuid, bigint, text), public.wallet_sync_failed(uuid, text)
-  from public, anon, authenticated;
-grant execute on function public.claim_wallet_sync(int, int), public.wallet_sync_done(uuid, bigint, text), public.wallet_sync_failed(uuid, text)
-  to service_role;
+-- global failure (e.g. Google token refused before any card request): give the lease back, count no attempt
+create or replace function public.wallet_sync_release(p_customer uuid)
+returns void language sql security definer set search_path = '' as $$
+  update public.customers set wallet_lease_until = null where id = p_customer;
+$$;
+
+revoke all on function public.claim_wallet_sync(int, int), public.wallet_sync_done(uuid, bigint, text), public.wallet_sync_failed(uuid, text),
+  public.wallet_sync_release(uuid) from public, anon, authenticated;
+grant execute on function public.claim_wallet_sync(int, int), public.wallet_sync_done(uuid, bigint, text), public.wallet_sync_failed(uuid, text),
+  public.wallet_sync_release(uuid) to service_role;

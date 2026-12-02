@@ -8,7 +8,7 @@
 //   GOOGLE_WALLET_ISSUER_ID       e.g. 3388000000012345678
 //   GOOGLE_SERVICE_ACCOUNT_JSON   the full service-account key JSON (must be a Developer in Google Pay & Wallet Console)
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { syncPendingCards } from './wallet_sync.ts';
+import { AuthError, syncPendingCards } from './wallet_sync.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': new URL((Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr')).origin,
@@ -51,13 +51,16 @@ async function accessToken(sa: any): Promise<string> {
     iss: sa.client_email, scope: 'https://www.googleapis.com/auth/wallet_object.issuer',
     aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
   }, sa);
-  const r = await fetch('https://oauth2.googleapis.com/token', {
+  let r: Response;
+  try {
+    r = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
     signal: AbortSignal.timeout(10_000),
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error('google token: ' + JSON.stringify(j));
+    });
+  } catch { throw new AuthError('google_token_unreachable'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new AuthError('google_token_refused');   // never log or return Google's body
   tokenCache = { token: j.access_token, exp: now + (j.expires_in ?? 3600) };
   return tokenCache.token;
 }
@@ -206,6 +209,8 @@ Deno.serve(async (req) => {
       let sync;
       try {
         sync = await syncPendingCards({
+          preflight: async () => { await accessToken(sa); },
+          release: async (id) => { await admin.rpc('wallet_sync_release', { p_customer: id }); },
           claim: async (n) => { const { data, error } = await admin.rpc('claim_wallet_sync', { p_limit: n, p_lease_seconds: 120 }); if (error) throw error; return data ?? []; },
           loadCustomer: async (id) => (await admin.from('customers').select('*').eq('id', id).maybeSingle()).data,
           patch: async (c: any) => {

@@ -5,8 +5,11 @@
 //   401/403  -> failed(...) and stop         credentials/permissions problem: no point hammering Google; the other
 //                                           claimed cards keep their lease, which expires, so they are retried later
 //   other / timeout / network error -> failed(id, reason)  kept pending, retried with backoff
+//   AuthError (Google token refused or unreachable BEFORE any card request) -> global failure: nothing is
+//            claimed (preflight) or the claimed cards are released, and NO attempt is counted for any card
 // Error texts are generic on purpose (no Google response bodies, no credentials).
 
+export class AuthError extends Error { constructor(msg = 'google_auth') { super(msg); this.name = 'AuthError'; } }
 export type Claim = { id: string; version: number };
 export type SyncDeps = {
   claim(limit: number): Promise<Claim[]>;
@@ -14,23 +17,33 @@ export type SyncDeps = {
   patch(customer: Record<string, unknown>): Promise<{ status: number }>;
   done(id: string, version: number, note: string | null): Promise<void>;
   failed(id: string, reason: string): Promise<void>;
+  release?(id: string): Promise<void>;
+  preflight?(): Promise<void>;
 };
-export type SyncResult = { claimed: number; synced: number; not_in_wallet: number; failed: number; aborted: boolean };
+export type SyncResult = { claimed: number; synced: number; not_in_wallet: number; failed: number; aborted: boolean; auth_error?: boolean };
 
 export const reasonOf = (e: unknown): string =>
   e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : 'network_error';
 
 export async function syncPendingCards(d: SyncDeps, limit = 100): Promise<SyncResult> {
   const res: SyncResult = { claimed: 0, synced: 0, not_in_wallet: 0, failed: 0, aborted: false };
+  if (d.preflight) {
+    try { await d.preflight(); } catch { return { ...res, aborted: true, auth_error: true }; }   // nothing claimed, nothing counted
+  }
   const claims = await d.claim(limit);
   res.claimed = claims.length;
-  for (const cl of claims) {
+  for (let i = 0; i < claims.length; i++) {
+    const cl = claims[i];
     let status: number;
     try {
       const c = await d.loadCustomer(cl.id);
       if (!c) { await d.done(cl.id, cl.version, 'customer_missing'); continue; }
       status = (await d.patch(c)).status;
     } catch (e) {
+      if (e instanceof AuthError) {   // global: give back this and every remaining lease, count nothing
+        for (const rest of claims.slice(i)) if (d.release) await d.release(rest.id);
+        return { ...res, aborted: true, auth_error: true };
+      }
       await d.failed(cl.id, reasonOf(e));
       res.failed++;
       continue;
