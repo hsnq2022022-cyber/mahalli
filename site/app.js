@@ -110,7 +110,7 @@ const segTitle = sg => { const tp=SEGMENT_TEMPLATES.find(x=>x.id===sg.base); ret
 /* ---------- state ---------- */
 const STORE_KEY = 'mahalli:v1';
 const freshState = () => ({
-  user:null,
+  user:null, role:'owner',
   cloud:false,
   onboarded:false,
   business:{name:'',type:null,country:'IQ',currency:'IQD',timezone:'Asia/Baghdad',defaultLang:'ar',langs:['ar','en'],slug:''},
@@ -226,6 +226,8 @@ const ERR_MAP = [
   [/locked/i,tl('ERR_MAP.16')],
   [/phone_check|phone ~/i,tl('ERR_MAP.17')],
   [/duplicate key|23505/i,tl('ERR_MAP.18')],
+  [/invalid_invite/i,tl('ERR_MAP.20')],
+  [/team_limit/i,tl('ERR_MAP.21')],
   [/failed to fetch|networkerror|load failed|network request/i,tl('ERR_MAP.19')],
 ];
 const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:t('errMsg.1'); };
@@ -253,7 +255,7 @@ const COLS = {
     from:r=>({id:r.id,name:r.name,msg:r.msg,address:r.address,maps:r.maps_url,phone:r.phone,cc:r.phone_cc,active:r.active,nearby:r.nearby,lat:r.lat,lng:r.lng})},
   team:{table:'team_members',
     to:tt=>({id:tt.id,name:tt.name,phone:tt.phone||'',phone_cc:tt.cc||'IQ',role:tt.role,branch_id:tt.branch||null,active:!!tt.active}),
-    from:r=>({id:r.id,name:r.name,phone:r.phone,cc:r.phone_cc,role:r.role,branch:r.branch_id||'',active:r.active})},
+    from:r=>({id:r.id,name:r.name,phone:r.phone,cc:r.phone_cc,role:r.role,branch:r.branch_id||'',active:r.active,code:r.invite_code||'',linked:!!r.user_id})},
   segments:{table:'segments',to:x=>({id:x.id,base:x.base,title:x.title}),from:r=>({id:r.id,base:r.base,title:r.title})},
   campaigns:{table:'campaigns',
     to:c=>({id:c.id,name:c.name||'',text:c.text,audience:c.audience||'all',recipients:c.count||0,delivered:c.delivered||0,failed:c.failed||0,scheduled_at:c.scheduled?new Date(c.scheduled).toISOString():null}),
@@ -267,11 +269,11 @@ const SINGLES = {
   design:{table:'card_designs', key:'business_id', row:()=>designRow(), stamp:true},
 };
 const pick = (o,keys) => Object.fromEntries(keys.map(k=>[k,o[k]]));
-function queueSync(){ if(!isCloud()) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,500); }
+function queueSync(){ if(!isCloud()||!isOwner()) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,500); }
 // Only the fields that changed locally are written, so a stale tab can never overwrite fields it did not touch.
 async function syncNow(){
   clearTimeout(syncTimer);
-  if(!isCloud()||!S.business.id) return;
+  if(!isCloud()||!S.business.id||!isOwner()) return;
   if(syncing){ syncAgain=true; return; }
   syncing=true;
   try{
@@ -326,7 +328,21 @@ async function loadCloud(user){
   S.user={id:user.id,name:meta.name||'',email:user.email};
   let {data:biz,error}=await SB.from('businesses').select('*').eq('owner_id',user.id).limit(1).maybeSingle();
   if(error) throw error;
-  if(!biz) biz=await createBusiness(user);
+  let staff=null;
+  if(!biz){
+    // a team member (cashier/manager) has their own account linked to the owner's business by an invite code
+    const findStaff=async()=>{ const {data,error:e}=await SB.from('team_members').select('business_id,role,active').eq('user_id',user.id).maybeSingle(); if(e) throw e; return data; };
+    staff=await findStaff();
+    const inv=localStorage.getItem('mahalli:invite');
+    if(!staff&&inv){ const {error:ce}=await SB.rpc('claim_team_invite',{p_code:inv}); if(ce) throw ce; localStorage.removeItem('mahalli:invite'); staff=await findStaff(); }
+    if(!staff&&meta.team) throw new Error('invalid_invite');
+    if(staff){
+      if(!staff.active) throw new Error('not allowed');
+      const r=await SB.from('businesses').select('*').eq('id',staff.business_id).maybeSingle(); if(r.error) throw r.error; biz=r.data;
+      if(!biz) throw new Error('not allowed');
+      S.role=staff.role;
+    }else biz=await createBusiness(user);
+  }
   const bid=biz.id;
   const q=(tt)=>SB.from(tt).select('*').eq('business_id',bid);
   const [prog,des,br,tm,cu,ev,ca,sg]=await Promise.all([
@@ -335,7 +351,7 @@ async function loadCloud(user){
     q('campaigns').order('created_at'), q('segments').order('created_at')]);
   for(const r of [prog,des,br,tm,cu,ev,ca,sg]) if(r.error) throw r.error;
   Object.assign(S.business,{id:biz.id,name:biz.name,slug:biz.slug,type:biz.type,country:biz.country,currency:biz.currency,timezone:biz.timezone,defaultLang:biz.default_lang,langs:biz.langs});
-  S.onboarded=!!biz.onboarded;
+  S.onboarded=!!biz.onboarded||!!staff;
   const p=prog.data, d=des.data;
   Object.assign(S.program,{type:p.type,required:p.required,rewardType:p.reward_type,rewardValue:p.reward_value,rewardName:p.reward_name||S.program.rewardName,pointsPerUnit:p.points_per_unit,
     stampsExpire:p.stamps_expire,stampsExpireDays:p.stamps_expire_days,rewardValidity:p.reward_validity,rewardDays:p.reward_days,status:p.status});
@@ -594,27 +610,29 @@ route('auth',()=>{
   if(S.cloud&&S.user) return redirect('#/app/home');
   let mode=uiState.authMode;
   const form=()=>`<form id="authForm" class="stack" autocomplete="on">
-      ${mode==='up'?`<div class="field"><label for="a_name">${t('r_auth.1')}</label><input class="input" id="a_name" name="name" required maxlength="40" autocomplete="name" placeholder="${t('r_auth.2')}"></div>
-      <div class="field"><label for="a_biz">${t('r_auth.3')}</label><input class="input" id="a_biz" name="biz" required maxlength="40" placeholder="${t('r_auth.4')}"></div>`:''}
+      ${mode!=='in'?`<div class="field"><label for="a_name">${t('r_auth.1')}</label><input class="input" id="a_name" name="name" required maxlength="40" autocomplete="name" placeholder="${t('r_auth.2')}"></div>`:''}
+      ${mode==='up'?`<div class="field"><label for="a_biz">${t('r_auth.3')}</label><input class="input" id="a_biz" name="biz" required maxlength="40" placeholder="${t('r_auth.4')}"></div>`:''}
+      ${mode==='team'?`<div class="field"><label for="a_code">${t('r_auth.code')}</label><input class="input ltr" style="text-align:left;text-transform:uppercase" id="a_code" name="code" required maxlength="16" autocomplete="off" spellcheck="false"><span class="hint">${t('r_auth.codeh')}</span></div>`:''}
       <div class="field"><label for="a_email">${t('r_auth.13')}</label><input class="input ltr" style="text-align:left" id="a_email" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></div>
-      <div class="field"><label for="a_pw">${t('r_auth.14')}</label><input class="input ltr" style="text-align:left" id="a_pw" name="password" type="password" required minlength="8" autocomplete="${mode==='up'?'new-password':'current-password'}" ><span class="hint">8 ${t('r_auth.15')}</span></div>
+      <div class="field"><label for="a_pw">${t('r_auth.14')}</label><input class="input ltr" style="text-align:left" id="a_pw" name="password" type="password" required minlength="8" autocomplete="${mode!=='in'?'new-password':'current-password'}" ><span class="hint">8 ${t('r_auth.15')}</span></div>
       ${mode==='up'?`<div class="field"><label>${t('r_auth.5')}</label>${countrySelect('country','IQ')}<span class="hint">${t('r_auth.6')}</span></div>
-      <label class="check-row"><input type="checkbox" required> <span>${t('r_auth.7')} <a class="link" href="#/terms">${t('r_auth.8')}</a> ${t('r_auth.9')}<a class="link" href="#/privacy">${t('r_auth.10')}</a>.</span></label>`:''}
-      <button class="btn btn-primary btn-block" type="submit">${mode==='up'?t('r_auth.11'):t('r_auth.12')}</button>
+      `:''}
+      ${mode!=='in'?`<label class="check-row"><input type="checkbox" required> <span>${t('r_auth.7')} <a class="link" href="#/terms">${t('r_auth.8')}</a> ${t('r_auth.9')}<a class="link" href="#/privacy">${t('r_auth.10')}</a>.</span></label>`:''}
+      <button class="btn btn-primary btn-block" type="submit">${mode==='up'?t('r_auth.11'):mode==='team'?t('r_auth.teamBtn'):t('r_auth.12')}</button>
     </form>`;
   return {html:`<div class="view">
     ${topbar('',{back:'#/',lang:true})}
     <div class="body">
       ${brandHTML()}
       <div><h2 class="h-lg" id="authT"></h2><p class="muted small" id="authS"></p></div>
-      ${seg('authMode',[['up',t('r_auth.16')],['in',t('r_auth.17')]],'up')}
+      ${seg('authMode',[['up',t('r_auth.16')],['team',t('r_auth.team')],['in',t('r_auth.17')]],'up')}
       <div id="formHost"></div>
       <div id="authMsg"></div>
     </div></div>`,
   mount(root){
     const draw=()=>{
-      $('#authT',root).textContent=mode==='up'?t('r_auth.18'):t('r_auth.19');
-      $('#authS',root).textContent=mode==='up'?t('r_auth.20'):t('r_auth.21');
+      $('#authT',root).textContent=mode==='up'?t('r_auth.18'):mode==='team'?t('r_auth.teamT'):t('r_auth.19');
+      $('#authS',root).textContent=mode==='up'?t('r_auth.20'):mode==='team'?t('r_auth.teamS'):t('r_auth.21');
       $('#formHost',root).innerHTML=form(); $('#authMsg',root).innerHTML=''; wire();
     };
     const wire=()=>{ $('#authForm',root).onsubmit=submit; };
@@ -624,7 +642,20 @@ route('auth',()=>{
       const f=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
       const email=f.get('email').trim(), password=f.get('password');
       try{
-        if(mode==='up'){
+        if(mode==='team'){
+          // team member: own account + one-time invite code from the owner; loadCloud() claims the code
+          localStorage.setItem('mahalli:invite',String(f.get('code')).trim().toUpperCase());
+          let {data,error}=await SB.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{name:f.get('name').trim(),team:true}}});
+          if(error) throw error;
+          if(data.user&&data.user.identities&&data.user.identities.length===0){   // account exists: sign in instead
+            ({data,error}=await SB.auth.signInWithPassword({email,password})); if(error) throw error;
+          }
+          if(data.session){ try{ await loadCloud(data.user); }catch(err){ dropInvite(); try{ await SB.auth.signOut(); }catch(_){} throw err; } return go('#/app/customers'); }
+          $('#formHost',root).innerHTML=''; $('#authMsg',root).innerHTML=`<div class="card stack center"><div class="success-ic">${icon('check')}</div><h3 class="h-md">${t('r_auth.23')}</h3>
+            <p class="small muted">${t('r_auth.24')} <b class="ltr">${esc(email)}</b>. ${t('r_auth.25')}</p>
+            <button class="btn btn-ghost btn-block" id="toSignIn">${t('r_auth.26')}</button></div>`;
+          $('#toSignIn',root).onclick=()=>{ mode='in'; $$('[data-seg=authMode] button',root).forEach(b=>b.classList.toggle('on',b.dataset.v==='in')); draw(); };
+        }else if(mode==='up'){
           const c=country(f.get('country'));
           const {data,error}=await SB.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,
             data:{name:f.get('name').trim(),biz:f.get('biz').trim(),country:c.code}}});
@@ -638,7 +669,7 @@ route('auth',()=>{
         }else{
           const {data,error}=await SB.auth.signInWithPassword({email,password});
           if(error) throw error;
-          await loadCloud(data.user); go(S.onboarded?'#/app/home':'#/onboard/1');
+          await loadCloud(data.user); go(!isOwner()?'#/app/customers':S.onboarded?'#/app/home':'#/onboard/1');
         }
       }catch(err){ btn.disabled=false; toast(errMsg(err)); }
     };
@@ -775,7 +806,7 @@ route('app/customers',(q)=>{
   const filters=[['all',t('r_app_customers.1'),()=>true],['near',t('r_app_customers.2'),SEGMENT_TEMPLATES[2].test],['reward',t('r_app_customers.3'),SEGMENT_TEMPLATES[3].test],['drifting',t('r_app_customers.4'),c=>daysSince(c.lastVisit)>21],['new',t('r_app_customers.5'),SEGMENT_TEMPLATES[5].test]];
   let f=q.get('f')||'all', term='';
   return {html:`<div class="view">
-    ${topbar(t('r_app_customers.6'),{sub:`${fmt(S.customers.length)} ${t('r_app_customers.7')}`,actions:`<button class="icon-btn" id="qrBtn" aria-label="${t('r_app_customers.8')}">${icon('qr')}</button><button class="icon-btn" id="expBtn" aria-label="${t('r_app_customers.exp')}">${icon('send')}</button><button class="icon-btn" id="addBtn" aria-label="${t('r_app_customers.9')}">${icon('userplus')}</button>`})}
+    ${topbar(t('r_app_customers.6'),{sub:`${fmt(S.customers.length)} ${t('r_app_customers.7')}`,actions:`<button class="icon-btn" id="qrBtn" aria-label="${t('r_app_customers.8')}">${icon('qr')}</button>${isOwner()?`<button class="icon-btn" id="expBtn" aria-label="${t('r_app_customers.exp')}">${icon('send')}</button>`:''}<button class="icon-btn" id="addBtn" aria-label="${t('r_app_customers.9')}">${icon('userplus')}</button>`})}
     <div class="body with-tabs">
       <div class="search">${icon('search')}<input class="input" id="q" placeholder="${t('r_app_customers.10')}"></div>
       <div class="chips" id="chips"></div>
@@ -796,7 +827,7 @@ route('app/customers',(q)=>{
     $('#q',root).oninput=e=>{term=e.target.value.trim().toLowerCase();draw();};
     $('#list',root).onclick=e=>{const b=e.target.closest('[data-c]'); if(b) customerSheet(S.customers.find(c=>c.id===b.dataset.c), draw);};
     $('#addBtn',root).onclick=()=>addCustomerSheet(draw);
-    $('#expBtn',root).onclick=exportCustomersCSV;
+    if($('#expBtn',root)) $('#expBtn',root).onclick=exportCustomersCSV;
     $('#qrBtn',root).onclick=showJoinQR;
     draw();
   }};
@@ -853,9 +884,9 @@ function customerSheet(c,after){
       <div class="li"><span class="ic">${icon('phone')}</span><span class="tx"><b class="ltr align-s">${country(c.cc).dial} ${esc(c.phone)}</b><span>${t('customerSheet.10')} ${relTime(c.joined)} · ${c.source==='qr'?t('customerSheet.5'):t('customerSheet.6')}</span></span></div>
       ${hist.map(e=>`<div class="li"><span class="ic">${icon(e.kind==='redeem'?'gift':e.kind==='join'?'userplus':'sparkle')}</span><span class="tx"><b>${label[e.kind]}${e.kind==='earn'&&e.amount>1?' '+fmt(e.amount):''}</b><span>${relTime(e.at)}</span></span></div>`).join('')}
     </div>`,
-    `<button class="btn btn-ghost" id="edt">${icon('edit')} ${t('customerSheet.edit')}</button><button class="btn btn-ghost" id="del">${icon('trash')} ${t('customerSheet.del')}</button><button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
+    `<button class="btn btn-ghost" id="edt">${icon('edit')} ${t('customerSheet.edit')}</button>${isOwner()?`<button class="btn btn-ghost" id="del">${icon('trash')} ${t('customerSheet.del')}</button>`:''}<button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
     sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after);
-      $('#edt',sh).onclick=()=>editCustomerSheet(c,after); $('#del',sh).onclick=()=>deleteCustomerSheet(c,after); });
+      $('#edt',sh).onclick=()=>editCustomerSheet(c,after); if($('#del',sh)) $('#del',sh).onclick=()=>deleteCustomerSheet(c,after); });
 }
 function editCustomerSheet(c,after){
   openSheet(t('customerSheet.edit'),`<form id="ef" class="stack"><div class="grid-2">
@@ -1050,11 +1081,11 @@ route('app/more',()=>({html:`<div class="view">
       <div class="card flat row"><div class="pass-logo" style="background:${S.design.bg};color:${S.design.fg};width:46px;height:46px">${(S.design.logo&&(safeLogo(S.design.logo)||/^data:image\//.test(S.design.logo)))?`<img src="${esc(S.design.logo)}" alt="">`:esc(bizInitial())}</div>
         <div style="flex:1"><b style="color:var(--ice-hi)">${esc(S.business.name)}</b><div class="small muted">${esc(typeOf(S.business.type)?.label||'')} · ${esc(S.user?.email||'')}</div></div>
         <span class="pill ${S.program.status==='active'?'ok':'warn'}"><span class="dot"></span>${S.program.status==='active'?t('r_app_more.2'):t('r_app_more.3')}</span></div>
-      <div class="section-t"><h3>${t('r_app_more.20')}</h3></div>
+      ${isOwner()?`      <div class="section-t"><h3>${t('r_app_more.20')}</h3></div>
       <div class="list">
         ${[['app/program','gift',t('r_app_more.4'),t('r_app_more.5')],['app/designer','palette',t('r_app_more.6'),t('r_app_more.7')],['app/branches','pin',t('r_app_more.8'),`${fmt(S.branches.length)} ${t('r_app_more.9')}`],['app/team','team',t('r_app_more.10'),`${fmt(S.team.length)} ${t('r_app_more.11')}`],['app/segments','target',t('r_app_more.12'),`${fmt(S.segments.length)} ${t('r_app_more.13')}`],['app/settings','sliders',t('r_app_more.14'),t('r_app_more.15')],['app/subscription','wallet',t('r_app_more.16'),t('r_app_more.17')]]
           .map(([h,i,tt,s])=>`<a class="li" href="#/${h}"><span class="ic">${icon(i)}</span><span class="tx"><b>${tt}</b><span>${s}</span></span>${icon('chev','chev')}</a>`).join('')}
-      </div>
+      </div>`:''}
       <div class="section-t"><h3>${t('r_app_more.21')}</h3></div>
       <div class="list">
         <a class="li" href="#/join/${esc(S.business.slug)}"><span class="ic">${icon('eye')}</span><span class="tx"><b>${t('r_app_more.22')}</b><span>${t('r_app_more.23')}</span></span>${icon('chev','chev')}</a>
@@ -1262,18 +1293,24 @@ route('app/team',()=>({html:`<div class="view">
     <div class="body"><p class="small muted">${t('r_app_team.3')}</p><div id="list"></div></div></div>`,
   mount(root){
     const roles={cashier:t('r_app_team.4'),manager:t('r_app_team.5')};
-    const draw=()=>{ $('#list',root).innerHTML=S.team.length?`<div class="list">${S.team.map(tt=>`<div class="li"><span class="avatar">${esc(tt.name[0]||'?')}</span><span class="tx"><b>${esc(tt.name)}</b><span>${roles[tt.role]} · ${esc(S.branches.find(b=>b.id===tt.branch)?.name||t('r_app_team.6'))}</span></span><button class="btn btn-ghost btn-sm" data-t="${tt.id}">${tt.active?t('r_app_team.7'):t('r_app_team.8')}</button></div>`).join('')}</div>`
+    const draw=()=>{ $('#list',root).innerHTML=S.team.length?`<div class="list">${S.team.map(tt=>`<div class="li"><span class="avatar">${esc(tt.name[0]||'?')}</span><span class="tx"><b>${esc(tt.name)}</b><span>${roles[tt.role]} · ${esc(S.branches.find(b=>b.id===tt.branch)?.name||t('r_app_team.6'))}${isCloud()?` · ${tt.linked?t('r_app_team.linked'):`${t('r_app_team.code')}: <b class="ltr">${esc(tt.code)}</b>`}`:''}</span></span><button class="btn btn-ghost btn-sm" data-t="${tt.id}">${tt.active?t('r_app_team.7'):t('r_app_team.8')}</button><button class="icon-btn" data-rm="${tt.id}" aria-label="${t('r_app_team.remove')}">${icon('trash')}</button></div>`).join('')}</div>`
       :`<div class="empty"><div class="ic">${icon('team')}</div><b>${t('r_app_team.9')}</b><span>${t('r_app_team.10')}</span></div>`; };
-    root.addEventListener('click',e=>{ const b=e.target.closest('[data-t]'); if(b){ const tt=S.team.find(x=>x.id===b.dataset.t); tt.active=!tt.active; save(); draw(); toast(tt.active?t('r_app_team.11'):t('r_app_team.12')); } });
-    $('#add',root).onclick=()=>openSheet(t('r_app_team.13'),`<form id="tf" class="stack">
+    root.addEventListener('click',e=>{ const rm=e.target.closest('[data-rm]'); if(rm){ S.team=S.team.filter(x=>x.id!==rm.dataset.rm); save(); draw(); return; } const b=e.target.closest('[data-t]'); if(b){ const tt=S.team.find(x=>x.id===b.dataset.t); tt.active=!tt.active; save(); draw(); toast(tt.active?t('r_app_team.11'):t('r_app_team.12')); } });
+    $('#add',root).onclick=()=>{ if(S.team.length>=4) return toast(t('r_app_team.limit')); openSheet(t('r_app_team.13'),`<form id="tf" class="stack">
         <div class="field"><label>${t('r_app_team.14')}</label><input class="input" name="name" required maxlength="40"></div>
         <div class="field"><label>${t('r_app_team.15')}</label><div class="phone-row">${countrySelect('cc',S.business.country,{dial:true})}<input class="input" name="phone" type="tel" required inputmode="tel"></div><span class="hint">${t('r_app_team.16')}</span></div>
         <div class="field"><span class="label">${t('r_app_team.17')}</span>${seg('role',[['cashier',t('r_app_team.4')],['manager',t('r_app_team.5')]],'cashier')}</div>
         <div class="field"><label>${t('r_app_team.18')}</label><select class="select" name="branch"><option value="">${t('r_app_team.6')}</option>${S.branches.map(b=>`<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div></form>`,
       `<button class="btn btn-ghost" data-close-sheet>${t('r_app_team.19')}</button><button class="btn btn-primary" id="save">${t('r_app_team.20')}</button>`,
       sh=>{ let role='cashier'; bindSeg(sh,'role',v=>role=v);
-        $('#save',sh).onclick=()=>{ const f=$('#tf',sh); if(!f.reportValidity()) return; const fd=Object.fromEntries(new FormData(f));
-          S.team.push({id:uid('t'),...fd,role,active:true}); save(); closeSheet(); draw(); toast(t('r_app_team.21')); }; });
+        $('#save',sh).onclick=async()=>{ const f=$('#tf',sh); if(!f.reportValidity()) return; const fd=Object.fromEntries(new FormData(f));
+          const m={id:uid('t'),...fd,role,active:true,code:'',linked:false}; S.team.push(m); save();
+          if(isCloud()){   // the server creates the one-time invite code; read it back and show it
+            try{ await syncNow(); const {data,error}=await SB.from('team_members').select('*').eq('business_id',S.business.id).order('created_at'); if(error) throw error;
+              S.team=data.map(COLS.team.from); closeSheet(); draw(); const row=S.team.find(x=>x.id===m.id);
+              if(row&&row.code) openSheet(t('r_app_team.inv'),`<p class="small muted">${t('r_app_team.invh')}</p><div class="card center"><b class="ltr" style="font-size:22px;letter-spacing:2px">${esc(row.code)}</b></div>`,`<button class="btn btn-primary" data-close-sheet>${t('r_app_team.done')}</button>`);
+            }catch(err){ S.team=S.team.filter(x=>x.id!==m.id); draw(); toast(errMsg(err)); }
+          }else{ closeSheet(); draw(); toast(t('r_app_team.21')); } }; }); };
     draw();
   }}));
 
@@ -1463,6 +1500,9 @@ route('terms',()=>legalPage(t('r_terms.1'),`
 /* ============================================================
    Router
    ============================================================ */
+const dropInvite=()=>localStorage.setItem('mahalli:invite','');   // consumed or invalid: never retried on the next login
+const isOwner=()=>!S.role||S.role==='owner';
+const STAFF_ROUTES=['app/customers','app/scan','app/more'];
 const TABS=[['app/home','home',tl('TABS.1')],['app/customers','users',tl('TABS.2')],['app/scan','scan',''],['app/campaigns','megaphone',tl('TABS.3')],['app/more','grid',tl('TABS.4')]];
 let current=null;
 function go(h){ if(location.hash===h) render(); else location.hash=h; }
@@ -1479,15 +1519,16 @@ function render(){
   const {key,q,slug}=parse();
   if(key.startsWith('app/')&&!S.user){ return go('#/auth'); }
   if(key.startsWith('app/')&&!S.onboarded){ return go('#/onboard/1'); }
+  if(key.startsWith('app/')&&S.cloud&&!isOwner()&&!STAFF_ROUTES.includes(key)) return go('#/app/customers');
   const fn=routes[key]||routes[''];
   const v=fn(q,slug);
   current=v;
   const scr=$('#screen'); const host=document.createElement('div'); host.className='host'; host.innerHTML=v.html;
   scr.replaceChildren(host); scr.scrollTop=0;
   v.mount&&v.mount(host);
-  const tb=$('#tabbar'); const isApp=key.startsWith('app/')&&TABS.some(tt=>tt[0]===key);
+  const tb=$('#tabbar'); const tabs=isOwner()?TABS:TABS.filter(tt=>STAFF_ROUTES.includes(tt[0])); const isApp=key.startsWith('app/')&&tabs.some(tt=>tt[0]===key);
   tb.hidden=!isApp;
-  if(isApp) tb.innerHTML=TABS.map(([k,i,l])=>l?`<a class="tab ${k===key?'on':''}" href="#/${k}">${icon(i)}<span>${l}</span></a>`:`<a class="tab-scan" href="#/${k}" aria-label="${t('render.1')}">${icon(i)}</a>`).join('');
+  if(isApp) tb.innerHTML=tabs.map(([k,i,l])=>l?`<a class="tab ${k===key?'on':''}" href="#/${k}">${icon(i)}<span>${l}</span></a>`:`<a class="tab-scan" href="#/${k}" aria-label="${t('render.1')}">${icon(i)}</a>`).join('');
   document.title = key.startsWith('join') && S.business.name ? `${t('render.2')} ${S.business.name}` : t('render.3');
 }
 window.addEventListener('hashchange',render);

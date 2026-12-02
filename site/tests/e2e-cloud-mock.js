@@ -44,11 +44,13 @@ const rpc={
     if(path.startsWith('/storage/v1/object/logos/')){ stored=path; return route.fulfill(J({Key:path}));}
     if(path.startsWith('/storage/v1/object/public/logos/')) return route.fulfill({status:200,contentType:'image/png',headers:CORS,body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
     if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
+    if(path.endsWith('/rpc/claim_team_invite')){ const r=db.team_members.find(x=>x.invite_code&&x.invite_code===String(body.p_code).toUpperCase()&&!x.user_id);
+      if(!r||!authUser) return route.fulfill(J({message:'invalid_invite',code:'P0001'},400)); r.user_id=authUser.id; r.invite_code=null; return route.fulfill(J(r.business_id)); }
     if(path.startsWith('/rest/v1/rpc/')){ const fn=path.split('/').pop(); try{ return route.fulfill(J(rpc[fn](body))); }catch(e){ return route.fulfill(J({message:e.message,code:'P0001'},400)); } }
     if(path.startsWith('/rest/v1/')){ const t=path.split('/').pop(); const single=(req.headers()['accept']||'').includes('pgrst.object');
       if(m==='GET'){ const rows=filt(db[t],u.searchParams); return route.fulfill(J(single?(rows[0]||{}):rows)); }
       if(m==='POST'){ const arr=Array.isArray(body)?body:[body]; const pref=req.headers()['prefer']||'';
-        for(const r of arr){ if(pref.includes('merge-duplicates')){ const i=db[t].findIndex(x=>x.id===r.id); if(i>=0) Object.assign(db[t][i],r); else db[t].push({...r}); }
+        for(const r of arr){ if(pref.includes('merge-duplicates')){ const i=db[t].findIndex(x=>x.id===r.id); if(i>=0) Object.assign(db[t][i],r); else db[t].push(t==='team_members'?{...r,invite_code:'TEAMCODE12345678',user_id:null}:{...r}); }
           else { const row={id:uuid(),...r}; if(t==='businesses'){ db.programs.push({business_id:row.id,type:'stamps',required:8,reward_type:'free_item',reward_value:'',reward_name:'',points_per_unit:1,stamps_expire:'never',stamps_expire_days:180,reward_validity:'limited',reward_days:30,status:'draft'}); db.card_designs.push({business_id:row.id,shape:'stamps',bg:'#0F52BA',fg:'#EEF5FB',accent:'#A6C5D7',emoji:'☕',logo_url:null,published:false}); row.default_lang='ar'; row.langs=['ar','en']; row.onboarded=false; row.type=null; }
             db[t].push(row); if(pref.includes('return=representation')) return route.fulfill(J(single?row:[row],201)); } }
         return route.fulfill({status:201,headers:CORS}); }
@@ -115,6 +117,16 @@ const rpc={
     if(!db.customers.some(c=>c.first_name==='Zainab')) throw new Error('edit not sent');
     const n=db.customers.length; await p.click('#list .li >> nth=0'); await p.click('#del'); await p.click('#yes'); await p.waitForTimeout(500);
     if(db.customers.length!==n-1) throw new Error('delete not sent'); });
+  await step('team: owner invites, cashier joins with own account, limited access',async()=>{
+    await p.goto(base+'#/app/team'); await p.click('#add'); await p.fill('#tf [name=name]','Noor'); await p.fill('#tf [name=phone]','7805556666'); await p.click('#save');
+    await p.waitForSelector('text=TEAMCODE12345678'); const nBiz=db.businesses.length;
+    await p.evaluate(()=>localStorage.clear()); authUser=null; await p.goto('about:blank'); await p.goto(base+'#/auth');
+    await p.click('[data-seg=authMode] [data-v=team]'); await p.fill('#a_name','Noor'); await p.fill('#a_email','noor@test.co'); await p.fill('#a_pw','password1'); await p.fill('#a_code','teamcode12345678'); await p.check('input[type=checkbox]'); await p.click('button[type=submit]');
+    await p.waitForSelector('#list'); if(db.businesses.length!==nBiz) throw new Error('team signup created a business');
+    if(!db.team_members[0].user_id) throw new Error('invite not claimed');
+    if(await p.locator('#tabbar a[href="#/app/campaigns"]').count()) throw new Error('cashier sees campaigns tab');
+    if(await p.locator('#expBtn').count()) throw new Error('cashier sees export');
+    await p.goto(base+'#/app/program'); await p.waitForSelector('#list'); });
   }catch(e){}
   const bz=db.businesses[0]||{}, pr=db.programs[0]||{}, br=db.branches[0]||{};
   console.log('--- fake-DB state ---');
