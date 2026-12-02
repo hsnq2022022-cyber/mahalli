@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>محلي — الهوية البصرية</title>
+<style>
+:root{
+  --sapphire:#0F52BA; --sapphire-deep:#0B3F94; --sapphire-ink:#082C69;
+  --ice:#D6E6F3; --ice-hi:#EEF5FB; --powder:#A6C5D7;
+  --ok:#8FE3B5; --warn:#FFD98A;
+  --r-sm:10px; --r-md:16px; --r-lg:24px;
+  --font:"IBM Plex Sans Arabic","Noto Sans Arabic","Segoe UI",Tahoma,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--sapphire);color:var(--ice);font-family:var(--font);line-height:1.7;padding:48px 24px}
+.wrap{max-width:1080px;margin:auto;display:grid;gap:56px}
+h1{font-size:44px;color:var(--ice-hi);line-height:1.2}
+h2{font-size:14px;letter-spacing:.08em;color:var(--powder);font-weight:600;margin-bottom:16px}
+h3{color:var(--ice-hi);font-size:20px}
+p.lead{color:var(--ice);max-width:56ch;margin-top:12px}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.mark{width:44px;height:44px;border-radius:14px;background:var(--ice-hi);color:var(--sapphire);display:grid;place-items:center;font-weight:800;font-size:24px}
+.brand b{color:var(--ice-hi);font-size:22px}
+.brand small{color:var(--powder);display:block;font-size:12px;letter-spacing:.2em;direction:ltr;text-align:right}
+.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.sw{border-radius:var(--r-md);padding:16px;min-height:120px;display:flex;flex-direction:column;justify-content:space-between;font-size:13px;border:1px solid rgba(214,230,243,.18)}
+.sw b{font-size:15px}.sw code{direction:ltr;text-align:right;font-family:ui-monospace,monospace}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{border:0;border-radius:var(--r-sm);padding:12px 22px;font:600 15px var(--font);cursor:pointer}
+.btn.p{background:var(--ice-hi);color:var(--sapphire)}
+.btn.s{background:transparent;color:var(--ice-hi);border:1.5px solid var(--powder)}
+.btn.g{background:rgba(214,230,243,.12);color:var(--ice-hi)}
+.field{display:grid;gap:6px;max-width:340px}
+.field label{font-size:13px;color:var(--powder)}
+.field input{background:var(--sapphire-deep);border:1.5px solid rgba(166,197,215,.4);color:var(--ice-hi);border-radius:var(--r-sm);padding:12px 14px;font:15px var(--font)}
+.field input:focus{outline:none;border-color:var(--ice-hi)}
+.field small{font-size:12px;color:var(--powder)}
+.card{background:var(--sapphire-deep);border:1px solid rgba(166,197,215,.22);border-radius:var(--r-md);padding:20px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;align-items:start}
+
+/* dashboard */
+.dash{display:grid;grid-template-columns:210px 1fr;border-radius:var(--r-lg);overflow:hidden;border:1px solid rgba(166,197,215,.25);min-height:420px}
+.side{background:var(--sapphire-ink);padding:20px 14px;display:grid;align-content:start;gap:4px}
+.side .grp{font-size:11px;color:var(--powder);margin:14px 10px 4px;letter-spacing:.06em}
+.side a{padding:9px 12px;border-radius:10px;font-size:14px;color:var(--ice)}
+.side a.on{background:var(--ice-hi);color:var(--sapphire);font-weight:700}
+.main{background:var(--sapphire);padding:22px;display:grid;gap:16px;align-content:start}
+.banner{background:var(--ice-hi);color:var(--sapphire-ink);border-radius:var(--r-md);padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.banner b{display:block}.banner span{font-size:13px;opacity:.8}
+.banner .btn{background:var(--sapphire);color:var(--ice-hi);padding:9px 16px;font-size:13px;white-space:nowrap}
+.step{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid rgba(166,197,215,.18)}
+.step:first-of-type{border-top:0}
+.dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;border:1.5px solid var(--powder);flex:none}
+.dot.done{background:var(--ok);border-color:var(--ok);color:var(--sapphire-ink);font-weight:800}
+.step div{flex:1}.step small{color:var(--powder);display:block;font-size:12px}
+.bar{height:6px;border-radius:6px;background:rgba(214,230,243,.2);margin-top:8px}.bar i{display:block;height:100%;width:20%;background:var(--ice-hi);border-radius:6px}
+
+/* wallet card */
+.wallet{background:var(--ice-hi);color:var(--sapphire-ink);border-radius:20px;padding:20px;width:100%;max-width:340px;box-shadow:0 20px 40px -18px rgba(0,0,0,.5)}
+.wallet .top{display:flex;justify-content:space-between;align-items:center}
+.wallet .logo{width:34px;height:34px;border-radius:10px;background:var(--sapphire);color:var(--ice-hi);display:grid;place-items:center;font-weight:800}
+.wallet .stamps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
+.st{aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:20px;border:2px dashed var(--powder);color:var(--powder)}
+.st.f{background:var(--sapphire);border:0;color:var(--ice-hi)}
+.wallet .meta{display:flex;justify-content:space-between;font-size:12px}
+.wallet .meta b{display:block;font-size:15px}
+.qr{margin:16px auto 0;width:92px;height:92px;background:
+ conic-gradient(var(--sapphire-ink) 25%,transparent 0 50%,var(--sapphire-ink) 0 75%,transparent 0) 0 0/18px 18px;border-radius:8px;border:6px solid var(--ice-hi);outline:1px solid var(--powder)}
+
+/* phone */
+.phone{width:280px;margin:auto;border:8px solid var(--sapphire-ink);border-radius:36px;background:var(--sapphire);padding:28px 20px;display:grid;gap:14px;text-align:center}
+.phone h3{font-size:19px}.phone p{font-size:13px;color:var(--ice)}
+.phone .btn{width:100%}
+.gw{background:var(--ice-hi);color:var(--sapphire-ink);border-radius:12px;padding:12px;font-weight:700;display:flex;gap:8px;justify-content:center;align-items:center}
+.type{display:grid;gap:10px}
+.type div:nth-child(1){font-size:44px;font-weight:800;color:var(--ice-hi)}
+.type div:nth-child(2){font-size:24px;font-weight:600;color:var(--ice-hi)}
+.type div:nth-child(3){font-size:16px}.type div:nth-child(4){font-size:13px;color:var(--powder)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="brand"><div class="mark">م</div><div><b>محلي</b><small>MAHALLI</small></div></div>
+  <h1>بطاقة ولاء واحدة،<br>لكل محل في الحي.</h1>
+  <p class="lead">هوية أولية: خلفيات ياقوتية، ونصوص بأزرق جليدي فاتح قريب من الأبيض. الشعار يُضاف لاحقاً.</p>
+</header>
+
+<section><h2>الألوان</h2>
+<div class="swatches">
+  <div class="sw" style="background:#0F52BA"><b>ياقوت أزرق</b><span>الخلفية الأساسية</span><code>#0F52BA</code></div>
+  <div class="sw" style="background:#0B3F94"><b>ياقوتي عميق</b><span>بطاقات وحقول</span><code>#0B3F94</code></div>
+  <div class="sw" style="background:#082C69"><b>ياقوتي حبري</b><span>قائمة جانبية</span><code>#082C69</code></div>
+  <div class="sw" style="background:#D6E6F3;color:#082C69"><b>أزرق جليدي</b><span>النص</span><code>#D6E6F3</code></div>
+  <div class="sw" style="background:#EEF5FB;color:#082C69"><b>جليدي فاتح</b><span>عناوين وأزرار</span><code>#EEF5FB</code></div>
+  <div class="sw" style="background:#A6C5D7;color:#082C69"><b>أزرق فاتح</b><span>ثانوي وحدود</span><code>#A6C5D7</code></div>
+</div></section>
+
+<section><h2>الخطوط</h2>
+<div class="type">
+  <div>خلِّ عميلك يرجع لك</div>
+  <div>أختام داخل Google Wallet</div>
+  <div>نص أساسي بحجم 16 للقراءة المريحة على الجوال وسطح المكتب.</div>
+  <div>نص ثانوي 13 — تلميحات وتواريخ</div>
+</div></section>
+
+<section><h2>الأزرار والحقول</h2>
+<div class="row">
+  <div class="btns"><button class="btn p">ابدأ برنامجك</button><button class="btn s">شوفه وهو يشتغل</button><button class="btn g">إلغاء</button></div>
+  <div class="field"><label>اسم الفرع</label><input value="فرع الكرادة"><small>يظهر للعميل في إشعار القرب.</small></div>
+</div></section>
+
+<section><h2>لوحة التاجر</h2>
+<div class="dash">
+  <nav class="side">
+    <div class="brand" style="margin:0 6px 8px"><div class="mark" style="width:34px;height:34px;font-size:18px">م</div><b style="font-size:17px">محلي</b></div>
+    <div class="grp">العمل اليومي</div>
+    <a class="on">نظرة عامة</a><a>العملاء</a><a>الحملات</a><a>الفئات المستهدفة</a>
+    <div class="grp">الإعداد</div>
+    <a>البرنامج</a><a>مصمم البطاقة</a><a>الفروع</a><a>الفريق</a><a>الإعدادات</a>
+  </nav>
+  <div class="main">
+    <div class="banner"><div><b>باقي لك 25 عميل مجاناً</b><span>بعدها اشترك وخلّ عملاءك بلا حد.</span></div><button class="btn">اشترك الآن</button></div>
+    <div class="card">
+      <h3>أكمل الإعداد</h3><small style="color:var(--powder)">1 من 5 مكتملة</small>
+      <div class="bar"><i></i></div>
+      <div style="margin-top:10px">
+        <div class="step"><span class="dot done">✓</span><div>أعدّ برنامجك</div></div>
+        <div class="step"><span class="dot">2</span><div>صمّم بطاقتك<small>الألوان والشعار وشكل الختم.</small></div><button class="btn g" style="padding:7px 16px">فتح</button></div>
+        <div class="step"><span class="dot">3</span><div>أضف فرعاً<small>المكان الذي يكسب فيه العملاء.</small></div><button class="btn g" style="padding:7px 16px">فتح</button></div>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<section><h2>بطاقة Google Wallet وصفحة تسجيل العميل</h2>
+<div class="row">
+  <div class="wallet">
+    <div class="top"><div><b>قهوة النخلة</b><div style="font-size:12px;opacity:.7">بطاقة الأختام</div></div><div class="logo">ن</div></div>
+    <div class="stamps"><div class="st f">☕</div><div class="st f">☕</div><div class="st f">☕</div><div class="st f">☕</div><div class="st f">☕</div><div class="st f">☕</div><div class="st">☕</div><div class="st">🎁</div></div>
+    <div class="meta"><div>المكافأة القادمة<b>2 متبقية</b></div><div>العميل<b>عبدالله ع.</b></div></div>
+    <div class="qr"></div>
+  </div>
+  <div class="phone">
+    <div class="mark" style="margin:auto">ن</div>
+    <h3>انضم لبرنامج قهوة النخلة</h3>
+    <p>اجمع 8 أختام واحصل على مشروب مجاني.</p>
+    <div class="field" style="max-width:none;text-align:right"><label>رقم الجوال</label><input value="+964 780 000 0000" style="direction:ltr;text-align:left"></div>
+    <button class="btn p">سجّل واحصل على البطاقة</button>
+    <div class="gw">＋ أضف إلى Google Wallet</div>
+  </div>
+</div></section>
+
+</div>
+</body>
+</html>
