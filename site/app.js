@@ -111,6 +111,7 @@ const SEGMENT_TEMPLATES = [
 const STORE_KEY = 'mahalli:v1';
 const freshState = () => ({
   user:null,
+  cloud:false,
   onboarded:false,
   business:{name:'',type:null,country:'IQ',currency:'IQD',timezone:'Asia/Baghdad',defaultLang:'ar',langs:['ar','en'],slug:''},
   program:{type:'stamps',required:8,rewardType:'free_item',rewardValue:'',rewardName:'مشروب مجاني',pointsPerUnit:1,
@@ -120,14 +121,14 @@ const freshState = () => ({
 });
 let S = load();
 function load(){ try{ const raw=localStorage.getItem(STORE_KEY); if(raw) return deepMerge(freshState(),JSON.parse(raw)); }catch(e){} return freshState(); }
-function save(){ try{ localStorage.setItem(STORE_KEY,JSON.stringify(S)); }catch(e){ toast('تعذّر الحفظ: المساحة ممتلئة'); } }
+function save(){ if(S.cloud){ queueSync(); return; } try{ localStorage.setItem(STORE_KEY,JSON.stringify(S)); }catch(e){ toast('تعذّر الحفظ: المساحة ممتلئة'); } }
 function deepMerge(a,b){ for(const k in b){ if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object') a[k]=deepMerge(a[k],b[k]); else a[k]=b[k]; } return a; }
 
 /* ---------- helpers ---------- */
 const $ = (s,r=document)=>r.querySelector(s);
 const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const uid = (p='id') => p+'_'+Math.random().toString(36).slice(2,9);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);}));
 const DAY = 864e5;
 const daysSince = t => t? Math.floor((Date.now()-t)/DAY) : Infinity;
 const visitsWithin = (c,d) => S.events.filter(e=>e.cid===c.id&&e.kind==='earn'&&daysSince(e.at)<=d).length;
@@ -142,12 +143,12 @@ const bizInitial = () => (S.business.name||'م').trim()[0];
 const joinURL = () => `${location.origin}${location.pathname}#/join/${S.business.slug||'demo'}`;
 const counterOf = (v,max)=>`<span class="counter">${(v||'').length}/${max}</span>`;
 const unitLabel = () => S.program.type==='points'?'نقطة':'ختم';
-const rewardText = () => {
-  const p=S.program;
+const rewardTextFor = (p,cur) => {
   if(p.rewardType==='percent') return p.rewardName||`خصم ${p.rewardValue||0}%`;
-  if(p.rewardType==='fixed') return p.rewardName||`خصم ${p.rewardValue||0} ${S.business.currency}`;
+  if(p.rewardType==='fixed') return p.rewardName||`خصم ${p.rewardValue||0} ${cur}`;
   return p.rewardName||'صنف مجاني';
 };
+const rewardText = () => rewardTextFor(S.program,S.business.currency);
 
 function qrSVG(text){
   try{ const q=qrcode(0,'M'); q.addData(text); q.make(); return q.createSvgTag({cellSize:4,margin:0,scalable:true}); }
@@ -194,6 +195,148 @@ function countrySelect(name,value,{dial=false}={}){
   return `<select class="select ${dial?'ltr':''}" name="${name}">${COUNTRIES.map(c=>`<option value="${c.code}" ${c.code===value?'selected':''}>${dial?`${c.flag} ${c.dial}`:`${c.flag} ${c.name}`}</option>`).join('')}</select>`;
 }
 
+
+/* ============================================================
+   Supabase cloud layer
+   - Auth: email + password
+   - Config rows (business/program/design) and collections are diff-synced
+   - Balances change ONLY through server RPCs (earn / redeem / add_customer)
+   ============================================================ */
+const SB = (()=>{ const c=window.MAHALLI_CONFIG; if(!c||!window.supabase) return null;
+  try{ return window.supabase.createClient(c.supabaseUrl,c.supabaseKey,{auth:{flowType:'pkce',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}); }catch(e){ console.error(e); return null; } })();
+const isCloud = () => !!(SB && S.cloud);
+
+const ERR_MAP = [
+  [/invalid login credentials/i,'البريد أو كلمة المرور غير صحيحة'],
+  [/email not confirmed/i,'أكّد بريدك الإلكتروني أولاً من الرسالة التي أرسلناها لك'],
+  [/already registered|already been registered/i,'هذا البريد مسجّل مسبقاً، سجّل دخولك'],
+  [/password should be|weak password|at least \d+ char/i,'كلمة المرور ضعيفة: 8 أحرف على الأقل'],
+  [/rate limit|too many/i,'محاولات كثيرة، انتظر قليلاً ثم حاول'],
+  [/program is not active/i,'فعّل البرنامج أولاً من صفحة البرنامج'],
+  [/no reward available/i,'لا توجد مكافأة جاهزة لهذا العميل'],
+  [/program not found/i,'هذا البرنامج غير متاح'],
+  [/not allowed/i,'ليست لديك صلاحية لهذا الإجراء'],
+  [/name required/i,'الاسم مطلوب'],
+  [/phone_check|phone ~/i,'رقم الجوال غير صحيح'],
+  [/duplicate key|23505/i,'هذه القيمة مستخدمة مسبقاً'],
+  [/failed to fetch|networkerror|load failed|network request/i,'تعذّر الاتصال بالخادم، تحقق من الإنترنت'],
+];
+const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:'حدث خطأ غير متوقع، حاول مرة أخرى'; };
+
+const ms = t => t ? +new Date(t) : null;
+const mapCustomer = r => ({id:r.id,code:r.code,first:r.first_name,last:r.last_name,phone:r.phone,cc:r.phone_cc,email:r.email,birthday:r.birthday||'',gender:r.gender||'',
+  balance:r.balance,earned:r.earned,rewards:r.rewards,redeemed:r.redeemed,joined:ms(r.joined_at),lastVisit:ms(r.last_visit),source:r.source});
+const mapEvent = r => ({id:r.id,cid:r.customer_id,kind:r.kind,amount:r.amount,at:ms(r.created_at)});
+
+const bizRow = () => { const b=S.business; return {name:b.name,type:b.type,country:b.country,currency:b.currency,timezone:b.timezone,default_lang:b.defaultLang,langs:b.langs,onboarded:!!S.onboarded}; };
+const progRow = () => { const p=S.program; return {type:p.type,required:p.required,reward_type:p.rewardType,reward_value:String(p.rewardValue??''),reward_name:p.rewardName||'',
+  points_per_unit:p.pointsPerUnit,stamps_expire:p.stampsExpire,stamps_expire_days:p.stampsExpireDays,reward_validity:p.rewardValidity,reward_days:p.rewardDays,status:p.status}; };
+const designRow = () => { const d=S.design; return {shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo_url:(d.logo&&/^https?:/.test(d.logo))?d.logo:null,published:!!d.published}; };
+
+const COLS = {
+  branches:{table:'branches',
+    to:b=>({id:b.id,name:b.name,msg:b.msg||'',address:b.address||'',maps_url:b.maps||'',phone:b.phone||'',phone_cc:b.cc||'IQ',active:!!b.active,nearby:!!b.nearby}),
+    from:r=>({id:r.id,name:r.name,msg:r.msg,address:r.address,maps:r.maps_url,phone:r.phone,cc:r.phone_cc,active:r.active,nearby:r.nearby})},
+  team:{table:'team_members',
+    to:t=>({id:t.id,name:t.name,phone:t.phone||'',phone_cc:t.cc||'IQ',role:t.role,branch_id:t.branch||null,active:!!t.active}),
+    from:r=>({id:r.id,name:r.name,phone:r.phone,cc:r.phone_cc,role:r.role,branch:r.branch_id||'',active:r.active})},
+  segments:{table:'segments',to:x=>({id:x.id,base:x.base,title:x.title}),from:r=>({id:r.id,base:r.base,title:r.title})},
+  campaigns:{table:'campaigns',
+    to:c=>({id:c.id,name:c.name||'',text:c.text,audience:c.audience||'all',recipients:c.count||0,scheduled_at:c.scheduled?new Date(c.scheduled).toISOString():null}),
+    from:r=>({id:r.id,name:r.name,text:r.text,audience:r.audience,count:r.recipients,at:ms(r.created_at),scheduled:ms(r.scheduled_at)})},
+};
+
+let synced = {}, syncTimer = null, syncing = false, syncAgain = false;
+function queueSync(){ if(!isCloud()) return; clearTimeout(syncTimer); syncTimer=setTimeout(syncNow,500); }
+async function syncNow(){
+  clearTimeout(syncTimer);
+  if(!isCloud()) return;
+  if(syncing){ syncAgain=true; return; }
+  syncing=true;
+  try{
+    const bid=S.business.id, stamp=()=>new Date().toISOString();
+    const singles=[
+      ['biz',bizRow,r=>SB.from('businesses').update(r).eq('id',bid)],
+      ['prog',progRow,r=>SB.from('programs').update({...r,updated_at:stamp()}).eq('business_id',bid)],
+      ['design',designRow,r=>SB.from('card_designs').update({...r,updated_at:stamp()}).eq('business_id',bid)],
+    ];
+    for(const [k,rowFn,push] of singles){
+      const row=rowFn(), j=JSON.stringify(row);
+      if(j!==synced[k]){ const {error}=await push(row); if(error) throw error; synced[k]=j; }
+    }
+    for(const [name,m] of Object.entries(COLS)){
+      const rows=new Map(S[name].map(x=>[x.id,m.to(x)]));
+      const cur=new Map([...rows].map(([id,r])=>[id,JSON.stringify(r)]));
+      const prev=synced[name]||new Map();
+      const up=[...cur].filter(([id,j])=>prev.get(id)!==j).map(([id])=>({...rows.get(id),business_id:bid}));
+      if(up.length){ const {error}=await SB.from(m.table).upsert(up); if(error) throw error; }
+      const del=[...prev.keys()].filter(id=>!cur.has(id));
+      if(del.length){ const {error}=await SB.from(m.table).delete().in('id',del); if(error) throw error; }
+      synced[name]=cur;
+    }
+  }catch(e){ console.error(e); toast('تعذّر حفظ التغييرات: '+errMsg(e)); }
+  finally{ syncing=false; if(syncAgain){ syncAgain=false; queueSync(); } }
+}
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) syncNow(); });
+
+const slugify = n => (n||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,28);
+async function createBusiness(user){
+  const m=user.user_metadata||{}, c=country(m.country||'IQ'), name=String(m.biz||'نشاطي').slice(0,60), base=slugify(name);
+  for(let i=0;i<6;i++){
+    const slug=(i===0&&base.length>=3)?base:(base||'m')+'-'+Math.random().toString(36).slice(2,7);
+    const {data,error}=await SB.from('businesses').insert({owner_id:user.id,name,slug,country:c.code,currency:c.cur,timezone:c.tz}).select().single();
+    if(!error) return data;
+    if(error.code!=='23505') throw error;
+  }
+  throw new Error('slug');
+}
+
+async function loadCloud(user){
+  S=freshState(); S.cloud=true;
+  const meta=user.user_metadata||{};
+  S.user={id:user.id,name:meta.name||'',email:user.email};
+  let {data:biz,error}=await SB.from('businesses').select('*').eq('owner_id',user.id).limit(1).maybeSingle();
+  if(error) throw error;
+  if(!biz) biz=await createBusiness(user);
+  const bid=biz.id;
+  const q=(t)=>SB.from(t).select('*').eq('business_id',bid);
+  const [prog,des,br,tm,cu,ev,ca,sg]=await Promise.all([
+    q('programs').maybeSingle(), q('card_designs').maybeSingle(), q('branches').order('created_at'), q('team_members').order('created_at'),
+    q('customers').order('joined_at',{ascending:false}).limit(2000), q('events').order('created_at',{ascending:false}).limit(5000),
+    q('campaigns').order('created_at'), q('segments').order('created_at')]);
+  for(const r of [prog,des,br,tm,cu,ev,ca,sg]) if(r.error) throw r.error;
+  Object.assign(S.business,{id:biz.id,name:biz.name,slug:biz.slug,type:biz.type,country:biz.country,currency:biz.currency,timezone:biz.timezone,defaultLang:biz.default_lang,langs:biz.langs});
+  S.onboarded=!!biz.onboarded;
+  const p=prog.data, d=des.data;
+  Object.assign(S.program,{type:p.type,required:p.required,rewardType:p.reward_type,rewardValue:p.reward_value,rewardName:p.reward_name||S.program.rewardName,pointsPerUnit:p.points_per_unit,
+    stampsExpire:p.stamps_expire,stampsExpireDays:p.stamps_expire_days,rewardValidity:p.reward_validity,rewardDays:p.reward_days,status:p.status});
+  Object.assign(S.design,{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo:d.logo_url||null,published:d.published});
+  for(const [name,res] of [['branches',br],['team',tm],['segments',sg],['campaigns',ca]]) S[name]=res.data.map(COLS[name].from);
+  S.customers=cu.data.map(mapCustomer); S.events=ev.data.map(mapEvent).reverse();
+  synced={};
+  for(const [name,m] of Object.entries(COLS)) synced[name]=new Map(S[name].map(x=>[x.id,JSON.stringify(m.to(x))]));
+  queueSync();
+}
+
+/* ---------- public (anonymous) reads for the customer page ---------- */
+const pubFromRpc = j => j && j.program && ({b:{name:j.name,slug:j.slug,country:j.country,currency:j.currency},
+  d:{shape:j.design.shape,bg:j.design.bg,fg:j.design.fg,accent:j.design.accent,emoji:j.design.emoji,logo:j.design.logo_url},
+  p:{type:j.program.type,required:j.program.required,rewardType:j.program.reward_type,rewardValue:j.program.reward_value,rewardName:j.program.reward_name}});
+async function fetchPublic(slug){
+  if(!S.cloud && S.user && S.business.slug===slug) return {b:S.business,d:S.design,p:S.program};   // local demo account
+  if(!SB) return null;
+  const {data,error}=await SB.rpc('public_program',{p_slug:slug}); if(error) throw error;
+  return pubFromRpc(data);
+}
+async function fetchCard(code){
+  const local=!S.cloud && S.customers.find(c=>c.code===code);
+  if(local) return {first:local.first,last:local.last,code:local.code,balance:local.balance,rewards:local.rewards,pub:{b:S.business,d:S.design,p:S.program}};
+  if(!SB) return null;
+  const {data,error}=await SB.rpc('member_card',{p_code:code}); if(error) throw error;
+  if(!data) return null;
+  return {first:data.first,last:data.last,code:data.code,balance:data.balance,rewards:data.rewards,pub:pubFromRpc(data.business)};
+}
+
 /* ---------- loyalty pass renderer ---------- */
 function passHTML({d=S.design,p=S.program,b=S.business,name='عبدالله ع.',count,code='M-01A0051C',mini=false,qr=!mini,shape,popIndex=-1}={}){
   const req=Math.max(1,+p.required||1);
@@ -230,21 +373,39 @@ function passHTML({d=S.design,p=S.program,b=S.business,name='عبدالله ع.'
 }
 
 /* ---------- domain actions ---------- */
-function addCustomer(data){
-  const c={id:uid('c'),code:memberCode(),first:data.first.trim(),last:(data.last||'').trim(),phone:data.phone||'',cc:data.cc||S.business.country,
+async function addCustomer(data){
+  if(isCloud()){
+    const {data:r,error}=await SB.rpc('add_customer',{p_business:S.business.id,p_first:data.first.trim(),p_last:(data.last||'').trim(),p_phone:data.phone,
+      p_cc:data.cc,p_email:data.email||'',p_birthday:data.birthday||null,p_gender:data.gender||null});
+    if(error) throw error;
+    const c=mapCustomer(r);
+    if(!S.customers.some(x=>x.id===c.id)){ S.customers.unshift(c); S.events.push({id:uid(),cid:c.id,kind:'join',at:c.joined}); }
+    return S.customers.find(x=>x.id===c.id);
+  }
+  const c={id:uid(),code:memberCode(),first:data.first.trim(),last:(data.last||'').trim(),phone:data.phone||'',cc:data.cc||S.business.country,
     email:data.email||'',birthday:data.birthday||'',gender:data.gender||'',balance:0,earned:0,rewards:0,redeemed:0,joined:Date.now(),lastVisit:null,source:data.source||'manual'};
-  S.customers.unshift(c); S.events.push({id:uid('e'),cid:c.id,kind:'join',at:Date.now()}); save(); return c;
+  S.customers.unshift(c); S.events.push({id:uid(),cid:c.id,kind:'join',at:Date.now()}); save(); return c;
 }
-function earn(c,amount=1){
+async function earn(c,amount=1){
+  if(isCloud()){
+    const before=c.rewards;
+    const {data:r,error}=await SB.rpc('earn',{p_customer:c.id,p_amount:amount}); if(error) throw error;
+    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now()});
+    return Math.max(0,c.rewards-before);
+  }
   const p=S.program; let newRewards=0;
   c.balance+=amount; c.earned+=amount; c.lastVisit=Date.now();
   while(c.balance>=p.required){ c.balance-=p.required; c.rewards++; newRewards++; }
-  S.events.push({id:uid('e'),cid:c.id,kind:'earn',amount,at:Date.now()}); save();
+  S.events.push({id:uid(),cid:c.id,kind:'earn',amount,at:Date.now()}); save();
   return newRewards;
 }
-function redeem(c){
+async function redeem(c){
+  if(isCloud()){
+    const {data:r,error}=await SB.rpc('redeem',{p_customer:c.id}); if(error) throw error;
+    Object.assign(c,mapCustomer(r)); S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); return true;
+  }
   if(c.rewards<1) return false;
-  c.rewards--; c.redeemed++; S.events.push({id:uid('e'),cid:c.id,kind:'redeem',at:Date.now()}); save(); return true;
+  c.rewards--; c.redeemed++; S.events.push({id:uid(),cid:c.id,kind:'redeem',at:Date.now()}); save(); return true;
 }
 function setupSteps(){
   return [
@@ -359,32 +520,60 @@ route('',()=>{
   }};
 });
 
-/* ---------- Auth (sign-up) ---------- */
+/* ---------- Auth (sign-up / sign-in) ---------- */
 route('auth',()=>{
-  const b=S.business;
+  let mode='up';
+  const form=()=>`<form id="authForm" class="stack" autocomplete="on">
+      ${mode==='up'?`<div class="field"><label for="a_name">اسمك</label><input class="input" id="a_name" name="name" required maxlength="40" autocomplete="name" placeholder="مثال: حسين"></div>
+      <div class="field"><label for="a_biz">اسم النشاط</label><input class="input" id="a_biz" name="biz" required maxlength="40" placeholder="مثال: قهوة النخلة"></div>`:''}
+      <div class="field"><label for="a_email">البريد الإلكتروني</label><input class="input ltr" style="text-align:left" id="a_email" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></div>
+      <div class="field"><label for="a_pw">كلمة المرور</label><input class="input ltr" style="text-align:left" id="a_pw" name="password" type="password" required minlength="8" autocomplete="${mode==='up'?'new-password':'current-password'}" placeholder="8 أحرف على الأقل"></div>
+      ${mode==='up'?`<div class="field"><label>الدولة</label>${countrySelect('country','IQ')}<span class="hint">نضبط العملة والتوقيت تلقائياً، وتقدر تغيّرها لاحقاً.</span></div>
+      <label class="check-row"><input type="checkbox" required> <span>أوافق على <a class="link" href="#/terms">الشروط</a> و<a class="link" href="#/privacy">سياسة الخصوصية</a>.</span></label>`:''}
+      <button class="btn btn-primary btn-block" type="submit">${mode==='up'?'إنشاء الحساب':'دخول'}</button>
+    </form>`;
   return {html:`<div class="view">
     ${topbar('',{back:'#/'})}
     <div class="body">
       ${brandHTML()}
-      <div><h2 class="h-lg">أنشئ حسابك</h2><p class="muted small">دقيقة وحدة، وبعدها تجهّز بطاقتك.</p></div>
-      <form id="authForm" class="stack" autocomplete="on">
-        <div class="field"><label for="a_name">اسمك</label><input class="input" id="a_name" name="name" required value="${esc(S.user?.name||'')}" placeholder="مثال: حسين"></div>
-        <div class="field"><label for="a_biz">اسم النشاط</label><input class="input" id="a_biz" name="biz" required maxlength="40" value="${esc(b.name)}" placeholder="مثال: قهوة النخلة"></div>
-        <div class="field"><label for="a_email">البريد الإلكتروني</label><input class="input ltr" style="text-align:left" id="a_email" name="email" type="email" required value="${esc(S.user?.email||'')}" placeholder="you@example.com"></div>
-        <div class="field"><label>الدولة</label>${countrySelect('country',b.country)}<span class="hint">نضبط العملة والتوقيت تلقائياً، وتقدر تغيّرها لاحقاً.</span></div>
-        <label class="check-row"><input type="checkbox" required> <span>أوافق على <a class="link" href="#/terms">الشروط</a> و<a class="link" href="#/privacy">سياسة الخصوصية</a>.</span></label>
-        <button class="btn btn-primary btn-block" type="submit">متابعة</button>
-      </form>
-      <p class="tiny muted center">ملاحظة: البيانات محفوظة على هذا الجهاز حتى ربط الخادم.</p>
+      <div><h2 class="h-lg" id="authT"></h2><p class="muted small" id="authS"></p></div>
+      ${seg('authMode',[['up','حساب جديد'],['in','لدي حساب']],'up')}
+      <div id="formHost"></div>
+      <div id="authMsg"></div>
     </div></div>`,
   mount(root){
-    $('#authForm',root).onsubmit=e=>{
-      e.preventDefault(); const f=new FormData(e.target); const c=country(f.get('country'));
-      S.user={name:f.get('name').trim(),email:f.get('email').trim()};
-      Object.assign(S.business,{name:f.get('biz').trim(),country:c.code,currency:c.cur,timezone:c.tz,
-        slug:f.get('biz').trim().toLowerCase().replace(/\s+/g,'-').replace(/[^\p{L}\p{N}-]/gu,'').slice(0,30)||uid('biz')});
-      save(); go(S.onboarded?'#/app/home':'#/onboard/1');
+    const draw=()=>{
+      $('#authT',root).textContent=mode==='up'?'أنشئ حسابك':'أهلاً بعودتك';
+      $('#authS',root).textContent=mode==='up'?'دقيقة وحدة، وبعدها تجهّز بطاقتك.':'سجّل دخولك لمتابعة برنامجك.';
+      $('#formHost',root).innerHTML=form(); $('#authMsg',root).innerHTML=''; wire();
     };
+    const wire=()=>{ $('#authForm',root).onsubmit=submit; };
+    const submit=async e=>{
+      e.preventDefault();
+      if(!SB){ toast('الخدمة غير متاحة حالياً'); return; }
+      const f=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
+      const email=f.get('email').trim(), password=f.get('password');
+      try{
+        if(mode==='up'){
+          const c=country(f.get('country'));
+          const {data,error}=await SB.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,
+            data:{name:f.get('name').trim(),biz:f.get('biz').trim(),country:c.code}}});
+          if(error) throw error;
+          if(data.user&&data.user.identities&&data.user.identities.length===0) throw new Error('already registered');
+          if(data.session){ await loadCloud(data.user); return go('#/onboard/1'); }
+          $('#formHost',root).innerHTML=''; $('#authMsg',root).innerHTML=`<div class="card stack center"><div class="success-ic">${icon('check')}</div><h3 class="h-md">تحقّق من بريدك</h3>
+            <p class="small muted">أرسلنا رابط تأكيد إلى <b class="ltr">${esc(email)}</b>. افتحه ثم ارجع هنا وسجّل دخولك.</p>
+            <button class="btn btn-ghost btn-block" id="toSignIn">لدي حساب، أدخل</button></div>`;
+          $('#toSignIn',root).onclick=()=>{ mode='in'; $$('[data-seg=authMode] button',root).forEach(b=>b.classList.toggle('on',b.dataset.v==='in')); draw(); };
+        }else{
+          const {data,error}=await SB.auth.signInWithPassword({email,password});
+          if(error) throw error;
+          await loadCloud(data.user); go(S.onboarded?'#/app/home':'#/onboard/1');
+        }
+      }catch(err){ btn.disabled=false; toast(errMsg(err)); }
+    };
+    bindSeg(root,'authMode',v=>{ mode=v; draw(); });
+    draw();
   }};
 });
 
@@ -555,11 +744,13 @@ function addCustomerSheet(after){
     `<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="save">إضافة عميل</button>`,
     sh=>{
       let gender=''; bindSeg(sh,'gender',v=>gender=v);
-      $('#save',sh).onclick=()=>{
+      $('#save',sh).onclick=async()=>{
         const form=$('#cf',sh); if(!form.reportValidity()) return;
-        const fd=new FormData(form);
-        const c=addCustomer({first:fd.get('first'),last:fd.get('last'),phone:fd.get('phone').replace(/\s/g,''),cc:fd.get('cc'),email:fd.get('email'),birthday:fd.get('birthday'),gender});
-        closeSheet(); toast('تمت إضافة العميل'); after&&after(); sendCardSheet(c);
+        const fd=new FormData(form), btn=$('#save',sh); btn.disabled=true;
+        try{
+          const c=await addCustomer({first:fd.get('first'),last:fd.get('last'),phone:fd.get('phone').replace(/\s/g,''),cc:fd.get('cc'),email:fd.get('email'),birthday:fd.get('birthday'),gender});
+          closeSheet(); toast('تمت إضافة العميل'); after&&after(); sendCardSheet(c);
+        }catch(e){ btn.disabled=false; toast(errMsg(e)); }
       };
     });
 }
@@ -607,7 +798,7 @@ route('app/scan',()=>({html:`<div class="view">
       <div class="list">${[...S.customers].sort((a,b)=>(b.lastVisit||b.joined)-(a.lastVisit||a.joined)).slice(0,4).map(c=>`<button class="li" data-c="${c.id}"><span class="avatar">${esc(initials(c))}</span><span class="tx"><b>${esc(fullName(c))}</b><span class="ltr" style="text-align:right">${c.code}</span></span>${icon('chev','chev')}</button>`).join('')}</div>`:''}
     </div></div>`,
   mount(root){
-    const find=v=>{ v=(v||'').trim().toUpperCase().replace(/\s/g,''); const m=v.match(/M-[A-Z0-9]{8}/); const key=m?m[0]:v;
+    const find=v=>{ v=(v||'').trim().toUpperCase().replace(/\s/g,''); const m=v.match(/M-[A-Z0-9]{8,10}/); const key=m?m[0]:v;
       return S.customers.find(c=>c.code===key || (key.length>5 && (country(c.cc).dial+c.phone).replace(/\D/g,'').endsWith(key.replace(/\D/g,'')))); };
     const open=v=>{ const c=find(v); if(c){ stopCamera(); serveCustomer(c); } else toast('لم نجد عميلاً بهذا الرمز'); };
     $('#find',root).onclick=()=>open($('#code',root).value);
@@ -643,14 +834,17 @@ function serveCustomer(c,after){
       const wire=()=>{
         $('#inc',sh)&&($('#inc',sh).onclick=()=>{n=Math.min(10,n+1);$('#n',sh).textContent=n;});
         $('#dec',sh)&&($('#dec',sh).onclick=()=>{n=Math.max(1,n-1);$('#n',sh).textContent=n;});
-        $('#redeem',sh)&&($('#redeem',sh).onclick=()=>{ redeem(c); toast('تم استبدال المكافأة 🎉'); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
+        $('#redeem',sh)&&($('#redeem',sh).onclick=async()=>{ try{ await redeem(c); }catch(e){ return toast(errMsg(e)); } toast('تم استبدال المكافأة 🎉'); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
       };
       wire();
-      $('#go',sh).onclick=()=>{
-        if(p.type==='stamps'&&p.status!=='active'){ toast('فعّل البرنامج أولاً من صفحة البرنامج'); return; }
+      $('#go',sh).onclick=async()=>{
+        if(p.status!=='active'){ toast('فعّل البرنامج أولاً من صفحة البرنامج'); return; }
         let amount=n;
         if(pts){ const v=+($('#amt',sh).value||0); amount=Math.floor(v/(p.pointsPerUnit||1)); if(amount<1){ toast('أدخل مبلغاً صحيحاً'); return; } }
-        const before=c.balance; const got=earn(c,amount);
+        const before=c.balance; let got;
+        const goBtn=$('#go',sh); goBtn.disabled=true;
+        try{ got=await earn(c,amount); }catch(e){ goBtn.disabled=false; return toast(errMsg(e)); }
+        goBtn.disabled=false;
         $('#srv',sh).innerHTML=render(got?-1:Math.min(before+amount-1,p.required-1)); wire();
         toast(got?`اكتملت البطاقة! ${got>1?fmt(got)+' مكافآت':'مكافأة'} جاهزة 🎉`:`تمت إضافة ${fmt(amount)} ${unitLabel()}`);
         after&&after();
@@ -738,14 +932,14 @@ route('app/more',()=>({html:`<div class="view">
       <div class="list">
         <a class="li" href="#/privacy"><span class="ic">${icon('shield')}</span><span class="tx"><b>سياسة الخصوصية</b></span>${icon('chev','chev')}</a>
         <a class="li" href="#/terms"><span class="ic">${icon('doc')}</span><span class="tx"><b>الشروط والأحكام</b></span>${icon('chev','chev')}</a>
-        <button class="li" id="out"><span class="ic">${icon('logout')}</span><span class="tx"><b>تسجيل الخروج</b><span>يمسح البيانات المحلية من هذا الجهاز</span></span></button>
+        <button class="li" id="out"><span class="ic">${icon('logout')}</span><span class="tx"><b>تسجيل الخروج</b><span>${S.cloud?'بياناتك تبقى محفوظة في حسابك':'يمسح بيانات الحساب التجريبي من هذا الجهاز'}</span></span></button>
       </div>
     </div></div>`,
   mount(root){
     $('#qr',root).onclick=showJoinQR;
-    $('#out',root).onclick=()=>openSheet('تسجيل الخروج؟','<p class="muted">ستُمسح كل بيانات البرنامج المحفوظة على هذا الجهاز.</p>',
+    $('#out',root).onclick=()=>openSheet('تسجيل الخروج؟',`<p class="muted">${S.cloud?'سيتم تسجيل خروجك، وبياناتك محفوظة في حسابك.':'ستُمسح بيانات الحساب التجريبي من هذا الجهاز.'}</p>`,
       '<button class="btn btn-ghost" data-close-sheet>إلغاء</button><button class="btn btn-primary" id="yes">خروج</button>',
-      sh=>{ $('#yes',sh).onclick=()=>{ localStorage.removeItem(STORE_KEY); S=freshState(); closeSheet(); go('#/'); }; });
+      sh=>{ $('#yes',sh).onclick=async()=>{ if(S.cloud){ await syncNow(); try{ await SB.auth.signOut(); }catch(e){} } localStorage.removeItem(STORE_KEY); S=freshState(); closeSheet(); go('#/'); }; });
   }}));
 
 /* ---------- App: Program ---------- */
@@ -848,7 +1042,11 @@ route('app/designer',()=>{
       $$('[data-hex]',P).forEach(i=>i.onchange=e=>{ const v=e.target.value.trim(); if(/^#[0-9a-f]{6}$/i.test(v)){ d[i.dataset.hex]=v; commit(); drawPanel(); } else { toast('صيغة اللون: ‎#RRGGBB'); e.target.value=d[i.dataset.hex]; } });
       $('#customE',P)&&($('#customE',P).oninput=e=>{ const v=e.target.value.trim(); if(v){ d.emoji=[...v][0]; commit(); } });
       $('#bname',P)&&($('#bname',P).oninput=e=>{ S.business.name=e.target.value; save(); pv(); });
-      $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; resizeImage(f,256).then(url=>{ d.logo=url; commit(); drawPanel(); }).catch(()=>toast('تعذّر قراءة الصورة')); });
+      $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; resizeImage(f,256).then(async url=>{
+        if(isCloud()){ const blob=await (await fetch(url)).blob(); const path=`${S.business.id}/logo-${Date.now()}.png`;
+          const {error}=await SB.storage.from('logos').upload(path,blob,{contentType:'image/png',upsert:true}); if(error) throw error;
+          url=SB.storage.from('logos').getPublicUrl(path).data.publicUrl; }
+        d.logo=url; commit(); drawPanel(); }).catch(e=>toast(errMsg(e))); });
     };
     bindSeg(root,'tab',v=>{tab=v;drawPanel();});
     const restore=()=>{ Object.assign(d,JSON.parse(hist[hi])); save(); pv(); drawPanel(); };
@@ -993,58 +1191,79 @@ route('app/subscription',()=>({html:`<div class="view">
     </div></div>`}));
 
 /* ---------- Public: Customer join page ---------- */
-route('join',(q,slug)=>{
-  const b=S.business, d=S.design, p=S.program;
-  if(!b.name){ return {html:`<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>هذا البرنامج غير متاح</b><span>تأكد من الرابط أو اسأل المحل عن رمز الانضمام.</span><a class="btn btn-primary btn-sm" href="#/">الصفحة الرئيسية</a></div></div></div>`}; }
-  const existing=q.get('m')&&S.customers.find(c=>c.code===q.get('m'));
-  if(existing) return redirect(`#/join/${slug||b.slug}/done?m=${existing.code}`);
-  return {html:`<div class="view" style="background:linear-gradient(180deg, ${d.bg} 0, ${d.bg} 210px, var(--sapphire) 210px)">
-    <div class="body" style="padding-top:28px">
-      <div class="join-hero" style="color:${d.fg}">
-        <div class="logo" style="background:${d.accent};color:${d.bg}">${d.logo?`<img src="${d.logo}" alt="">`:esc(bizInitial())}</div>
-        <h2 class="h-lg" style="color:${d.fg}">انضم لبرنامج ${esc(b.name)}</h2>
-        <p class="small" style="opacity:.85">${p.type==='points'?`اجمع ${fmt(p.required)} نقطة`:`اجمع ${fmt(p.required)} أختام`} واحصل على ${esc(rewardText())} 🎁</p>
-      </div>
-      <div class="card stack" style="margin-top:6px">
-        <form id="jf" class="stack">
-          <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
-          <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
-          <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" autocomplete="tel-national"></div><span class="hint">نستخدمه للتعرّف عليك عند الكاشير فقط.</span></div>
-          <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري — لهدية عيد ميلادك)</span></label><input class="input" name="birthday" type="date"></div>
-          <label class="check-row"><input type="checkbox" required><span>أوافق على <a class="link" href="#/privacy">سياسة الخصوصية</a> وعلى استلام إشعارات البرنامج على بطاقتي.</span></label>
-          <button class="btn btn-primary btn-block" type="submit">احصل على بطاقتي</button>
-        </form>
-      </div>
-      <p class="tiny muted center">مدعوم من <a href="#/" class="link">محلي</a> · بدون تطبيق، البطاقة تُحفظ في Google Wallet</p>
-    </div></div>`,
-  mount(root){
-    $('#jf',root).onsubmit=e=>{ e.preventDefault(); const fd=new FormData(e.target);
-      const phone=fd.get('phone').replace(/\s/g,'');
-      const dup=S.customers.find(c=>c.phone===phone&&c.cc===fd.get('cc'));
-      const c=dup||addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc:fd.get('cc'),birthday:fd.get('birthday'),source:'qr'});
-      go(`#/join/${slug||b.slug}/done?m=${c.code}`); };
-  }};
-});
+const loadingView = `<div class="view"><div class="body" style="justify-content:center;align-items:center"><div class="mark" style="width:56px;height:56px;font-size:30px;border-radius:18px">م</div></div></div>`;
+const unavailableView = (msg,href='#/',label='الصفحة الرئيسية') => `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>تأكد من الرابط أو اسأل المحل عن رمز الانضمام.</span><a class="btn btn-primary btn-sm" href="${href}">${label}</a></div></div></div>`;
+const memberKey = slug => 'mahalli:m:'+slug;
 
-route('join/done',(q,slug)=>{
-  const c=S.customers.find(x=>x.code===q.get('m'));
-  if(!c) return redirect(`#/join/${slug||S.business.slug}`);
-  return {html:`<div class="view"><div class="body" style="padding-top:28px">
-      <div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
-        <h2 class="h-lg">أهلاً ${esc(c.first)}! بطاقتك جاهزة</h2>
-        <p class="small muted">أضفها لمحفظتك، واعرضها عند الكاشير في كل زيارة.</p></div>
-      ${passHTML({name:shortName(c),count:c.balance,code:c.code})}
-      <!-- TODO(before production): replace with the official "Add to Google Wallet" button asset from Google's brand guidelines -->
-      <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
-      <p class="tiny muted center">احتفظ بهذه الصفحة: يمكنك فتحها من نفس الرابط في أي وقت.</p>
-    </div></div>`,
-  mount(root){
+route('join',(q,slug)=>({html:loadingView,async mount(root){
+  try{
+    if(!q.get('new')){ const code=q.get('m')||localStorage.getItem(memberKey(slug)); if(code) return go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`); }
+    const pub=await fetchPublic(slug);
+    if(!root.isConnected) return;
+    if(!pub){ root.innerHTML=unavailableView(S.cloud&&S.business.slug===slug?'فعّل البرنامج أولاً ليظهر هذا الرابط لعملائك':'هذا البرنامج غير متاح'); return; }
+    const {b,d,p}=pub;
+    document.title=`انضم لبرنامج ${b.name}`;
+    root.innerHTML=`<div class="view" style="background:linear-gradient(180deg, ${d.bg} 0, ${d.bg} 210px, var(--sapphire) 210px)">
+      <div class="body" style="padding-top:28px">
+        <div class="join-hero" style="color:${d.fg}">
+          <div class="logo" style="background:${d.accent};color:${d.bg}">${d.logo?`<img src="${esc(d.logo)}" alt="">`:esc((b.name||'م').trim()[0])}</div>
+          <h2 class="h-lg" style="color:${d.fg}">انضم لبرنامج ${esc(b.name)}</h2>
+          <p class="small" style="opacity:.85">${p.type==='points'?`اجمع ${fmt(p.required)} نقطة`:`اجمع ${fmt(p.required)} أختام`} واحصل على ${esc(rewardTextFor(p,b.currency))} 🎁</p>
+        </div>
+        <div class="card stack" style="margin-top:6px">
+          <form id="jf" class="stack">
+            <div class="grid-2"><div class="field"><label>الاسم الأول</label><input class="input" name="first" required maxlength="30" autocomplete="given-name"></div>
+            <div class="field"><label>اسم العائلة</label><input class="input" name="last" maxlength="30" autocomplete="family-name"></div></div>
+            <div class="field"><label>رقم الجوال</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required pattern="[0-9 ]{6,15}" autocomplete="tel-national"></div><span class="hint">نستخدمه للتعرّف عليك عند الكاشير فقط.</span></div>
+            <div class="field"><label>تاريخ الميلاد <span class="muted">(اختياري — لهدية عيد ميلادك)</span></label><input class="input" name="birthday" type="date"></div>
+            <label class="check-row"><input type="checkbox" required><span>أوافق على <a class="link" href="#/privacy">سياسة الخصوصية</a> وعلى استلام إشعارات البرنامج على بطاقتي.</span></label>
+            <button class="btn btn-primary btn-block" type="submit">احصل على بطاقتي</button>
+          </form>
+        </div>
+        <p class="tiny muted center">مدعوم من <a href="#/" class="link">محلي</a> · بدون تطبيق، البطاقة تُحفظ في Google Wallet</p>
+      </div></div>`;
+    $('#jf',root).onsubmit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
+      const phone=fd.get('phone').replace(/\s/g,'');
+      try{
+        let code;
+        if(!S.cloud && S.user && S.business.slug===slug){
+          const dup=S.customers.find(c=>c.phone===phone&&c.cc===fd.get('cc'));
+          code=(dup||await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc:fd.get('cc'),birthday:fd.get('birthday'),source:'qr'})).code;
+        }else{
+          const {data,error}=await SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:fd.get('birthday')||null});
+          if(error) throw error; code=data.code;
+        }
+        localStorage.setItem(memberKey(slug),code);
+        go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`);
+      }catch(err){ btn.disabled=false; toast(errMsg(err)); } };
+  }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
+}}));
+
+route('join/done',(q,slug)=>({html:loadingView,async mount(root){
+  try{
+    const code=(q.get('m')||'').toUpperCase();
+    const card=code?await fetchCard(code):null;
+    if(!root.isConnected) return;
+    if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView('لم نجد بطاقتك',`#/join/${slug}?new=1`,'سجّل من جديد'); return; }
+    const {b,d,p}=card.pub;
+    localStorage.setItem(memberKey(slug),card.code);
+    document.title=`بطاقتك في ${b.name}`;
+    root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
+        <div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
+          <h2 class="h-lg">أهلاً ${esc(card.first)}! بطاقتك جاهزة</h2>
+          <p class="small muted">أضفها لمحفظتك، واعرضها عند الكاشير في كل زيارة.</p></div>
+        ${passHTML({d,p,b,name:shortName({first:card.first,last:card.last}),count:card.balance,code:card.code})}
+        ${card.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>لديك ${fmt(card.rewards)} مكافأة جاهزة</b><span>${esc(rewardTextFor(p,b.currency))} — اعرض بطاقتك عند الكاشير</span></div></div>`:''}
+        <!-- TODO(before production): replace with the official "Add to Google Wallet" button asset from Google's brand guidelines -->
+        <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
+        <p class="tiny muted center">احتفظ بهذه الصفحة: يمكنك فتحها من نفس الرابط في أي وقت.</p>
+      </div></div>`;
     $('#gw',root).onclick=()=>openSheet('Google Wallet',`
       <div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>الإضافة المباشرة قيد التفعيل</b>
       <span>ربط Google Wallet بانتظار موافقة Google على حساب الناشر. بعد التفعيل يضيف هذا الزر البطاقة مباشرة، وتتحدّث تلقائياً مع كل ختم.</span></div>`,
       `<button class="btn btn-primary" data-close-sheet>حسناً</button>`);
-  }};
-});
+  }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
+}}));
 
 /* ---------- Legal ---------- */
 const legalPage=(title,sections)=>({html:`<div class="view">${topbar(title,{back:S.user?'#/app/more':'#/'})}
@@ -1106,4 +1325,16 @@ function render(){
   document.title = key.startsWith('join') && S.business.name ? `انضم لبرنامج ${S.business.name}` : 'محلي — بطاقات ولاء داخل Google Wallet';
 }
 window.addEventListener('hashchange',render);
-render();
+
+async function boot(){
+  $('#screen').replaceChildren(Object.assign(document.createElement('div'),{className:'host',innerHTML:loadingView}));
+  if(SB){
+    try{
+      const {data}=await SB.auth.getSession();
+      if(data.session) await loadCloud(data.session.user);
+    }catch(e){ console.error(e); S=freshState(); toast(errMsg(e)); }
+    SB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT'&&S.cloud){ S=freshState(); render(); } });
+  }
+  render();
+}
+boot();
