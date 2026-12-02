@@ -10,7 +10,7 @@
 const CONFIG = {
   appName: tl('CONFIG.1'),
   supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
-  freeCustomers: 25,
+  ownerWhatsApp: '9647837597754',   // the platform owner's WhatsApp (trial requests and renewals, paid outside the app)
   scheduledCampaigns: true,   // needs pg_cron + the vault secret from supabase/scheduled-campaigns-setup.sql (done in production)
 };
 
@@ -230,6 +230,8 @@ const ERR_MAP = [
   [/duplicate key|23505/i,tl('ERR_MAP.18')],
   [/invalid_invite/i,tl('ERR_MAP.20')],
   [/team_limit/i,tl('ERR_MAP.21')],
+  [/plan_inactive/i,tl('ERR_MAP.plan')],
+  [/shop_inactive/i,tl('ERR_MAP.shop')],
   [/failed to fetch|networkerror|load failed|network request/i,tl('ERR_MAP.19')],
 ];
 const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:t('errMsg.1'); };
@@ -367,6 +369,8 @@ async function loadCloud(user){
   for(const r of [prog,des,br,tm,cu,ev,ca,sg]) if(r.error) throw r.error;
   Object.assign(S.business,{id:biz.id,name:biz.name,slug:biz.slug,type:biz.type,country:biz.country,currency:biz.currency,timezone:biz.timezone,defaultLang:biz.default_lang,langs:biz.langs});
   S.onboarded=!!biz.onboarded||!!staff;
+  S.business.plan={status:biz.plan_status||'pending',until:biz.plan_until?ms(biz.plan_until):null};
+  S.isAdmin=false; if(!staff){ const {data:adm}=await SB.rpc('is_platform_admin'); S.isAdmin=adm===true; }
   const p=prog.data, d=des.data;
   Object.assign(S.program,{type:p.type,required:p.required,rewardType:p.reward_type,rewardValue:p.reward_value,rewardName:p.reward_name||S.program.rewardName,pointsPerUnit:p.points_per_unit,
     stampsExpire:p.stamps_expire,stampsExpireDays:p.stamps_expire_days,rewardValidity:p.reward_validity,rewardDays:p.reward_days,status:p.status});
@@ -608,8 +612,10 @@ route('',()=>{
 
       <div class="card" style="text-align:center;display:flex;flex-direction:column;gap:12px;align-items:center">
         <span class="eyebrow">${t('r_landing.38')}</span>
-        <h3 class="h-lg">${t('r_landing.39',{p0:fmt(CONFIG.freeCustomers)})}</h3>
+        <h3 class="h-lg">${t('plan.landingT')}</h3>
+        <p class="small muted">${t('plan.landingS')}</p>
         <a class="btn btn-primary btn-block" href="${S.user?'#/app/home':'#/auth'}">${S.user?t('r_landing.3'):t('r_landing.7')}</a>
+        <a class="btn btn-ghost btn-block" href="${waLink(t('plan.waLanding'))}" target="_blank" rel="noopener">${icon('send')} ${t('plan.requestTrial')}</a>
       </div>
     </div>
     <footer class="footer"><a href="privacy.html">${t('r_landing.40')}</a><a href="terms.html">${t('r_landing.41')}</a><a href="mailto:${CONFIG.supportEmail}">${t('r_landing.42')}</a><span>© ${new Date().getFullYear()} ${t('r_landing.43')}</span></footer>
@@ -785,7 +791,7 @@ route('app/home',()=>{
   const returning=S.customers.filter(c=>c.earned>1).length;
   const near=S.customers.filter(SEGMENT_TEMPLATES[2].test);
   const drifting=S.customers.filter(c=>daysSince(c.lastVisit)>21);
-  const remaining=Math.max(0,CONFIG.freeCustomers-S.customers.length);
+  const pl=planState();
   return {html:`<div class="view">
     <header class="topbar"><div class="avatar">${esc((S.user?.name||t('r_app_home.8'))[0])}</div>
       <h1>${t('r_app_home.17')} ${esc(S.user?.name||'')}<span class="sub">${esc(S.business.name)} · ${S.program.status==='active'?t('r_app_home.9'):t('r_app_home.10')}</span></h1>
@@ -797,7 +803,8 @@ route('app/home',()=>{
         <div class="steps" style="margin-top:6px">${steps.map((s,i)=>`<a class="step ${s.done?'done':''}" href="${s.href}"><span class="n">${s.done?icon('check'):i+1}</span><span class="tx"><b>${s.t}</b>${s.done?'':`<span>${s.d}</span>`}</span>${s.done?'':`<span class="btn btn-ghost btn-sm">${t('r_app_home.11')}</span>`}</a>`).join('')}</div>
       </div>`:''}
 
-      <div class="promo"><div style="flex:1"><b>${t('r_app_home.19',{p0:fmt(remaining)})}</b><span>${t('r_app_home.20')}</span></div><a class="btn btn-sm" href="#/app/subscription">${t('r_app_home.21')}</a></div>
+      ${!pl.ok?`<div class="promo"><div style="flex:1"><b>${pl.status==='pending'?t('plan.pendingT'):t('plan.expiredT')}</b><span>${pl.status==='pending'?t('plan.pendingS'):t('plan.expiredS')}</span></div><a class="btn btn-sm" href="#/app/subscription">${t('r_app_home.21')}</a></div>`
+        :pl.soon?`<div class="promo"><div style="flex:1"><b>${t('plan.soonT',{p0:fmt(Math.max(0,pl.days))})}</b><span>${t('plan.soonS')}</span></div><a class="btn btn-sm" href="#/app/subscription">${t('r_app_home.21')}</a></div>`:''}
 
       <div class="kpis">
         <div class="kpi"><span class="l">${icon('users')} ${t('r_app_home.22')}</span><div class="v">${fmt(S.customers.length)}</div></div>
@@ -1093,6 +1100,7 @@ route('app/campaigns',()=>{
         btn.disabled=true;
         const r=await callWallet('message',{customer_ids:list.map(c=>c.id),header:S.business.name,body:text});
         if(r.error==='wallet_not_configured'){ btn.disabled=false; return toast(t('r_app_campaigns.36')); }
+        if(r.error==='plan_inactive'){ btn.disabled=false; return toast(t('ERR_MAP.plan')); }
         if(r.error){ btn.disabled=false; return toast(t('r_app_campaigns.37')); }
         rec={...rec,count:r.sent,delivered:r.sent,failed:r.failed};
         toast(`${t('r_app_campaigns.38',{p0:fmt(r.sent)})}`+(r.not_in_wallet?` · ${fmt(r.not_in_wallet)} ${t('r_app_campaigns.39')}`:'')+(r.failed?` · ${fmt(r.failed)} ${t('r_app_campaigns.40')}`:''));
@@ -1183,6 +1191,7 @@ route('app/more',()=>({html:`<div class="view">
         ${[['app/program','gift',t('r_app_more.4'),t('r_app_more.5')],['app/designer','palette',t('r_app_more.6'),t('r_app_more.7')],['app/branches','pin',t('r_app_more.8'),`${fmt(S.branches.length)} ${t('r_app_more.9')}`],['app/team','team',t('r_app_more.10'),`${fmt(S.team.length)} ${t('r_app_more.11')}`],['app/segments','target',t('r_app_more.12'),`${fmt(S.segments.length)} ${t('r_app_more.13')}`],['app/reports','chart',t('r_app_more.rep'),t('r_app_more.repd')],['app/settings','sliders',t('r_app_more.14'),t('r_app_more.15')],['app/subscription','wallet',t('r_app_more.16'),t('r_app_more.17')]]
           .map(([h,i,tt,s])=>`<a class="li" href="#/${h}"><span class="ic">${icon(i)}</span><span class="tx"><b>${tt}</b><span>${s}</span></span>${icon('chev','chev')}</a>`).join('')}
       </div>`:''}
+      ${S.isAdmin?`<div class="list"><a class="li" href="#/app/admin"><span class="ic">${icon('shield')}</span><span class="tx"><b>${t('admin.title')}</b><span>${t('admin.desc')}</span></span>${icon('chev','chev')}</a></div>`:''}
       ${S.role==='manager'?`<div class="list"><a class="li" href="#/app/reports"><span class="ic">${icon('chart')}</span><span class="tx"><b>${t('r_app_more.rep')}</b><span>${t('r_app_more.repd')}</span></span>${icon('chev','chev')}</a></div>`:''}
       <div class="section-t"><h3>${t('r_app_more.21')}</h3></div>
       <div class="list">
@@ -1452,19 +1461,64 @@ route('app/settings',()=>{
   }};
 });
 
-/* ---------- App: Subscription (payments deferred) ---------- */
-route('app/subscription',()=>({html:`<div class="view">
+/* ---------- App: Subscription (paid outside the app, activated by the platform owner) ---------- */
+route('app/subscription',()=>{
+  const pl=planState(), date=ts=>new Date(ts).toLocaleDateString(LANG,{year:'numeric',month:'long',day:'numeric'});
+  const label={pending:t('plan.st.pending'),trial:t('plan.st.trial'),active:t('plan.st.active'),suspended:t('plan.st.suspended')}[pl.status]||pl.status;
+  return {html:`<div class="view">
     ${topbar(t('r_app_subscription.1'),{back:'#/app/more'})}
     <div class="body">
       <div class="card stack" style="text-align:center;align-items:center">
-        <span class="pill solid">${t('r_app_subscription.7')}</span>
-        <h3 class="h-lg">${t('r_app_subscription.8')}</h3>
-        <p class="small muted">${t('r_app_subscription.9',{p0:fmt(CONFIG.freeCustomers)})}</p>
-        <div class="progress" style="width:100%"><i style="width:${Math.min(100,S.customers.length/CONFIG.freeCustomers*100)}%"></i></div>
-        <span class="small">${fmt(S.customers.length)} ${t('r_app_subscription.10',{p0:fmt(CONFIG.freeCustomers)})}</span>
+        <span class="pill ${pl.ok?'ok':'warn'}"><span class="dot"></span>${pl.ok?label:(pl.status==='pending'?label:t('plan.st.expired'))}</span>
+        <h3 class="h-lg">${pl.status==='pending'?t('plan.pendingT'):pl.ok?(pl.until?t('plan.until',{p0:date(pl.until)}):t('plan.noEnd')):t('plan.expiredT')}</h3>
+        <p class="small muted">${pl.status==='pending'?t('plan.howTrial'):t('plan.howPay')}</p>
+        <a class="btn btn-primary btn-block" href="${planWa(pl.status==='pending'?'trial':'renew')}" target="_blank" rel="noopener">${icon('send')} ${pl.status==='pending'?t('plan.requestTrial'):t('plan.renew')}</a>
+        <span class="tiny muted">${t('plan.code')} <b class="ltr">${esc(S.business.slug||'')}</b></span>
       </div>
       <div class="list">${[t('r_app_subscription.2'),t('r_app_subscription.3'),t('r_app_subscription.4'),t('r_app_subscription.5'),t('r_app_subscription.6')].map(tt=>`<div class="li"><span class="ic">${icon('check')}</span><span class="tx"><b>${tt}</b></span></div>`).join('')}</div>
-    </div></div>`}));
+    </div></div>`};
+});
+
+/* ---------- Platform admin: activate shops after payment ---------- */
+route('app/admin',()=>{
+  let rows=[], term='';
+  return {html:`<div class="view">
+    ${topbar(t('admin.title'),{back:'#/app/more'})}
+    <div class="body">
+      <div class="search">${icon('search')}<input class="input" id="q" placeholder="${t('admin.search')}"></div>
+      <div id="list"></div>
+    </div></div>`,
+  mount(root){
+    const date=v=>v?new Date(v).toLocaleDateString(LANG,{year:'numeric',month:'short',day:'numeric'}):'—';
+    const draw=()=>{
+      const items=rows.filter(r=>!term||(r.name+' '+r.slug+' '+(r.owner_email||'')).toLowerCase().includes(term));
+      $('#list',root).innerHTML=items.length?`<div class="stack">${items.map(r=>`<div class="card stack" data-b="${esc(r.id)}">
+          <div class="row between"><div><b>${esc(r.name)}</b><div class="tiny muted ltr">${esc(r.slug)} · ${esc(r.owner_email||'')}</div></div>
+            <span class="pill ${r.plan_status==='active'||r.plan_status==='trial'?'ok':'warn'}">${esc(t('plan.st.'+r.plan_status))}</span></div>
+          <span class="small muted">${t('admin.until')}: ${date(r.plan_until)} · ${fmt(r.customers)} ${t('admin.customers')}${r.plan_note?` · ${esc(r.plan_note)}`:''}</span>
+          <div class="row" style="flex-wrap:wrap;gap:6px">
+            <button class="btn btn-ghost btn-sm" data-act="trial" data-d="14">${t('admin.trial14')}</button>
+            <button class="btn btn-ghost btn-sm" data-act="active" data-d="30">${t('admin.month')}</button>
+            <button class="btn btn-ghost btn-sm" data-act="active" data-d="365">${t('admin.year')}</button>
+            <button class="btn btn-ghost btn-sm" data-act="suspended">${t('admin.suspend')}</button>
+          </div></div>`).join('')}</div>`:`<div class="empty"><b>${t('admin.none')}</b></div>`;
+    };
+    const load=async()=>{ try{ const {data,error}=await SB.rpc('admin_businesses'); if(error) throw error; rows=data||[]; draw(); }catch(err){ $('#list',root).innerHTML=`<div class="empty"><b>${esc(errMsg(err))}</b></div>`; } };
+    $('#q',root).oninput=e=>{ term=e.target.value.trim().toLowerCase(); draw(); };
+    $('#list',root).onclick=async e=>{
+      const btn=e.target.closest('[data-act]'); if(!btn) return; const bid=btn.closest('[data-b]').dataset.b;
+      const note=btn.dataset.act==='suspended'?null:(prompt(t('admin.note'))||null);
+      btn.disabled=true;
+      try{
+        const {data,error}=await SB.rpc('admin_set_plan',{p_business:bid,p_status:btn.dataset.act,p_days:btn.dataset.d?Number(btn.dataset.d):null,p_note:note}); if(error) throw error;
+        if(bid===S.business.id) S.business.plan={status:data.plan_status,until:data.plan_until?ms(data.plan_until):null};
+        toast(t('admin.done')); await load();
+      }catch(err){ btn.disabled=false; toast(errMsg(err)); }
+    };
+    if(!isCloud()){ $('#list',root).innerHTML=`<div class="empty"><b>${t('admin.cloudOnly')}</b></div>`; return; }
+    load();
+  }};
+});
 
 /* ---------- Public: Customer join page ---------- */
 const loadingView = () => `<div class="view"><div class="body" style="justify-content:center;align-items:center"><div class="mark" style="width:56px;height:56px;font-size:30px;border-radius:18px">${t('loadingView.1')}</div></div></div>`;
@@ -1601,6 +1655,16 @@ route('terms',()=>legalPage(t('r_terms.1'),`
    Router
    ============================================================ */
 const dropInvite=()=>localStorage.setItem('mahalli:invite','');   // consumed or invalid: never retried on the next login
+const waLink = text => `https://wa.me/${CONFIG.ownerWhatsApp}?text=${encodeURIComponent(text)}`;
+// account state set by the platform owner (admin page). Demo/local accounts are never limited.
+function planState(){
+  const p=S.business.plan; if(!S.cloud||!p) return {ok:true,status:'active',until:null,days:null,soon:false};
+  const now=Date.now(), until=p.until||null, grace=3*864e5;
+  const ok=(p.status==='trial'||p.status==='active')&&(!until||until+grace>now);
+  const days=until?Math.ceil((until-now)/864e5):null;
+  return {ok,status:p.status,until,days,soon:ok&&days!==null&&days<=5};
+}
+const planWa = kind => waLink(t(kind==='trial'?'plan.waTrial':'plan.waRenew',{p0:S.business.name||'',p1:S.business.slug||''}));
 const isOwner=()=>!S.role||S.role==='owner';
 const STAFF_ROUTES=['app/customers','app/scan','app/more'];
 const staffMay=key=>STAFF_ROUTES.includes(key)||(S.role==='manager'&&key==='app/reports');

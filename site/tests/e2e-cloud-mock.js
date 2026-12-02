@@ -21,6 +21,9 @@ const rpc={
   update_customer:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); if(!c) throw new Error('not allowed'); c.first_name=a.p_first; c.last_name=a.p_last; return c; },
   delete_customer:a=>{ db.customers=db.customers.filter(x=>x.id!==a.p_customer); return null; },
   expire_business:()=>null,
+  is_platform_admin:()=>true,
+  admin_businesses:()=>db.businesses.map(b=>({id:b.id,name:b.name,slug:b.slug,owner_email:'h@test.co',created_at:new Date().toISOString(),plan_status:b.plan_status||'pending',plan_until:b.plan_until||null,plan_note:'',customers:db.customers.filter(c=>c.business_id===b.id).length})),
+  admin_set_plan:a=>{ const b=db.businesses.find(x=>x.id===a.p_business); b.plan_status=a.p_status; b.plan_until=a.p_days?new Date(Date.now()+a.p_days*864e5).toISOString():null; return {plan_status:b.plan_status,plan_until:b.plan_until}; },
   reset_member_password:()=>'abcd2345wx',
   earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
   redeem:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); c.rewards--; c.redeemed++; return c; },
@@ -122,6 +125,15 @@ const rpc={
     if(!db.customers.some(c=>c.first_name==='Zainab')) throw new Error('edit not sent');
     const n=db.customers.length; await p.click('#list .li >> nth=0'); await p.click('#del'); await p.click('#yes'); await p.waitForTimeout(500);
     if(db.customers.length!==n-1) throw new Error('delete not sent'); });
+  await step('plan: pending shop sees WhatsApp trial request, admin activates it',async()=>{
+    db.businesses[0].plan_status='pending'; db.businesses[0].plan_until=null;
+    await p.goto(base+'#/app/subscription'); await p.waitForSelector('a[href^="https://wa.me/9647837597754"]');
+    const href=await p.getAttribute('a[href^="https://wa.me/"]','href'); if(!decodeURIComponent(href).includes(db.businesses[0].slug)) throw new Error('shop code missing in WhatsApp text: '+href);
+    await p.goto(base+'#/app/home'); await p.waitForSelector('text=not activated yet');
+    await p.goto(base+'#/app/admin'); await p.waitForSelector('[data-act="trial"]');
+    p.once('dialog',d=>d.accept('test note')); await p.click('[data-act="trial"]'); await p.waitForSelector('text=Updated');
+    if(db.businesses[0].plan_status!=='trial') throw new Error('admin did not activate');
+    await p.goto(base+'#/app/home'); await p.waitForSelector('.kpis'); if(await p.locator('text=not activated yet').count()) throw new Error('banner still shown'); });
   await step('team: owner adds a member (invite code shown)',async()=>{
     await p.goto(base+'#/app/team'); await p.click('#add'); await p.fill('#tf [name=name]','Noor'); await p.fill('#tf [name=phone]','7805556666'); await p.click('#save');
     await p.waitForSelector('text=TEAMCODE12345678'); });

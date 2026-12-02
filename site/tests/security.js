@@ -72,7 +72,7 @@ const ok = (c, m) => { if (c) out.pass++; else out.fail.push(m); };
   }
 
   /* 8. translation parameters are inserted literally (no recursive expansion / HTML added by t()) */
-  ok(await page.evaluate(() => t('r_landing.39', { p0: '{p0}<b>' }) === 'Your first {p0}<b> customers are on us.'), 'translation params must be inserted literally');
+  ok(await page.evaluate(() => t('plan.soonT', { p0: '{p0}<b>' }) === 'Your subscription ends in {p0}<b> days'), 'translation params must be inserted literally');
 
   /* 6. the Wallet button only ever navigates to pay.google.com/gp/v/save/... */
   await page.evaluate(() => { loadDemo(); });

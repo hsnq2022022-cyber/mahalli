@@ -248,6 +248,8 @@ Deno.serve(async (req) => {
       if (businesses.length !== 1) return json({ error: 'bad_request' }, 400);
       const { data: own } = await user.rpc('is_owner', { b: businesses[0] });   // cashiers may stamp, but only owners may message
       if (!own) return json({ error: 'forbidden' }, 403);
+      const { data: planOk } = await admin.rpc('_plan_ok', { b: businesses[0] });   // account activated by the platform owner
+      if (planOk !== true) return json({ error: 'plan_inactive' }, 402);
       const { data: biz } = await admin.from('businesses').select('name').eq('id', businesses[0]).single();
       const header = String(biz?.name || '').slice(0, 60);   // the title is always the business name, never caller-chosen
       const result = await sendMessages(sa, rows ?? [], header, text);
