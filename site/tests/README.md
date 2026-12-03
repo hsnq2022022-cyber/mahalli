@@ -7,6 +7,7 @@ No test framework is installed in this repository; the scripts below only need N
 | `node site/tests/i18n-e2e.js` | Every screen and sheet of the demo account in Arabic and English: `lang`/`dir`, no Arabic on English screens, no stray Latin words on Arabic screens, missing translation keys, horizontal overflow. `VIEWPORT=320x640 / 390x844 / 1100x900`, `SHOTS=dir` for screenshots |
 | `node site/tests/lang-detect.js` | Automatic language choice (country → browser → English), provider failures/timeouts, explicit choice always wins and persists, no IP stored, no reload on switch |
 | `node site/tests/e2e-cloud-mock.js` | (served over a local http server) Sign-up, sync, team accounts, password recovery, customer edit/delete/export, sync, RPC calls, join page, stale tab, XSS and card-fixation checks against an in-memory fake of Supabase (client logic only) |
+| `node site/tests/support.js` | `support.html` without a session, in Arabic and English (`lang`/`dir`, text, WhatsApp/email links from `config.js`), served under two different Pages sub-paths; the More menu has exactly one Support item that opens it |
 | `node site/tests/security.js` | CSP, secrets scan, XSS with hostile data and URLs, Wallet redirect allow-list, framing, prototype pollution |
 | `node site/tools/build-legal.js` | Regenerates `privacy.html` / `terms.html` from the app's own messages |
 

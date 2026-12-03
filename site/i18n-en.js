@@ -781,5 +781,21 @@
 "lang.short.en":"EN",
 "r_privacy.25":"Language and country detection",
 "r_privacy.24":"The first time you open the site, we send a request to an external service that detects the country (api.country.is or get.geojs.io) so we can show the right language. That service sees your connection address (IP) like any site you visit; we only read the country code from it. We never store the address; only the suggested language is kept on your device. If you choose a language yourself, no request is made.",
-"nav.skip":"Skip to content"
+"nav.skip":"Skip to content",
+"r_app_more.support":"Support",
+"support.title":"Support",
+"support.intro":"Need help? Choose your section below, or contact us directly.",
+"support.contact":"Contact us",
+"support.wa":"WhatsApp",
+"support.email":"Email",
+"support.cust":"For customers",
+"support.c1":"To get your card, scan the shop’s QR code, sign up, and add the card to Google Wallet.",
+"support.c2":"Forgot your password? Ask the shop’s cashier to reset it for you.",
+"support.c3":"A stamp or reward not showing yet? Wallet cards can take a few minutes to update.",
+"support.c4":"Questions about your stamps or rewards: ask the shop first. For anything else, contact us.",
+"support.merch":"For merchants",
+"support.m1":"A new account needs to be activated. Contact us on WhatsApp and mention your shop name.",
+"support.m2":"Your customers’ QR code is in More → Join code. The program must be active for customers to join.",
+"support.m3":"Can’t sign in or need help with the dashboard? Contact us.",
+"support.home":"Open the MAHLI website"
 };
