@@ -5,7 +5,7 @@
 Digital loyalty cards (stamps or points) for local shops. The customer needs **no app**: they scan the shop's QR code, sign up on a web page, and the card is added to **Google Wallet**. Shop owners use a mobile-style web dashboard.
 
 ## What is deployed
-- **`site/`** — the product. Static single-page app (vanilla JS, no build step), published by GitHub Pages through `.github/workflows/pages.yml` on pushes to `feature/mahalli-initial-upload` (the repository's default branch). `main` currently mirrors it and does not deploy.
+- **`site/`** — the product. Static single-page app (vanilla JS, no build step), published by GitHub Pages from **`main` only**, by the `deploy` job of `.github/workflows/ci.yml`, which runs only after the browser, PostgreSQL and Deno jobs all pass. The artifact excludes `tests/`, `tools/`, `eslint.config.mjs` and READMEs (`.github/scripts/prepare-pages.sh`). CI runs on every branch push; it never retries a failing test.
 - **Supabase** (project `kaenadpxynaovsibnjfg`): Postgres with RLS, Auth (merchants, email + password), Storage bucket `logos`, Edge Function `wallet` (`supabase/functions/wallet/index.ts`). Schema lives in `supabase/migrations/` (apply in filename order).
 - `lib/`, `android/`, `ios/`, `web/`, `test/` — an **older Flutter customer app, not used** by the product. Do not extend it unless asked.
 

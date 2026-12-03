@@ -1,0 +1,100 @@
+name: CI
+
+# One workflow so that the Pages deploy job can depend (needs:) on every test job.
+# Pages is deployed ONLY from main and ONLY when browser, database and Deno jobs all succeeded.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'site/**'
+      - 'supabase/**'
+      - 'loadtest/db/**'
+      - '.github/workflows/ci.yml'
+      - '.github/scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  browser:
+    name: Browser tests + lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright@1.63.0 eslint@10.16.0 @eslint/js@10.0.1 globals@17.15.0
+      - run: npx playwright install --with-deps chromium
+      - run: npx eslint -c site/eslint.config.mjs site
+      - run: node site/tests/i18n-e2e.js
+        env: { VIEWPORT: 390x844 }
+      - run: node site/tests/i18n-e2e.js
+        env: { VIEWPORT: 320x640 }
+      - run: node site/tests/i18n-e2e.js
+        env: { VIEWPORT: 1100x900 }
+      - run: node site/tests/lang-detect.js
+      - run: node site/tests/security.js
+      - run: node site/tests/onboarding.js
+      - run: node site/tests/visual-identity.js
+      # No retry: a failure here is a real failure (the old file:// flake was fixed in the test itself).
+      - run: node site/tests/e2e-cloud-mock.js
+
+  database:
+    name: PostgreSQL tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Start disposable Postgres (127.0.0.1:55432)
+        run: .github/scripts/start-test-postgres.sh "$RUNNER_TEMP/pgdata"
+      - run: bash supabase/tests/loyalty_reliability.sh
+      - run: bash supabase/tests/stamp_integrity.sh
+      - run: bash supabase/tests/permissions.sh
+      - run: bash supabase/tests/wallet_nearby.sh
+      - run: bash supabase/tests/ops_reliability.sh
+
+  deno:
+    name: Deno tests (Edge Functions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts deno@2.1.4
+      - run: npx deno test --no-prompt supabase/functions/
+      - run: npx deno check supabase/functions/wallet/index.ts supabase/functions/join/index.ts
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: [browser, database, deno]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: .github/scripts/prepare-pages.sh "$RUNNER_TEMP/pages"
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: ${{ runner.temp }}/pages
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
