@@ -62,6 +62,7 @@ jobs:
       - run: bash supabase/tests/ops_reliability.sh
       - run: bash supabase/tests/wallet_design_sync.sh
       - run: bash supabase/tests/customer_lockout.sh
+      - run: bash supabase/tests/ops_alert_delivery.sh
 
   deno:
     name: Deno tests (Edge Functions)

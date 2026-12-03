@@ -260,8 +260,14 @@ Q -c "insert into vault.decrypted_secrets values ('mahalli_alert_webhook','https
 Q -c "select ops_check()" >/dev/null; Q -c "select ops_check()" >/dev/null; Q -c "select ops_check()" >/dev/null
 check "webhook set -> each open alert sent once, not on every check (dedup)" "$(Q -c "select count(*) from net.sent where body->>'key'='cron.run_due.failing'")" "1"
 check "occurrences keep counting while open" "$(Q -c "select occurrences >= 4 from ops_alerts where key='cron.run_due.failing'")" "t"
+# B2: an alert counts as delivered only after a 2xx response is seen; acknowledge the pending requests like pg_net would
+ack() { Q -c "insert into net._http_response(id, status_code) select notify_request_id, 200 from ops_alerts where notify_request_id is not null on conflict do nothing" >/dev/null; }
+check "before any response the alert is pending, not delivered" "$(Q -c "select delivery_state||' '||(notified_at is null) from ops_alerts where key='cron.run_due.failing'")" "pending true"
+ack; Q -c "select ops_check()" >/dev/null
+check "a 2xx response confirms delivery" "$(Q -c "select delivery_state||' '||(notified_at is not null) from ops_alerts where key='cron.run_due.failing'")" "ok true"
 Q -c "update ops_alerts set notified_at=now()-interval '7 hours' where key='cron.run_due.failing'" >/dev/null; Q -c "select ops_check()" >/dev/null
 check "still open after 6 hours -> sent again" "$(Q -c "select count(*) from net.sent where body->>'key'='cron.run_due.failing'")" "2"
+ack; Q -c "select ops_check()" >/dev/null   # the re-notification above is confirmed
 Q -c "insert into ops_cron_ticks(job, created_at, outcome, classified_at) values ('run-due', now(), 'ok', now()), ('run-due', now(), 'empty', now())" >/dev/null
 Q -c "select ops_check()" >/dev/null; Q -c "select ops_check()" >/dev/null
 check "condition cleared -> resolved and one 'resolved' message" \
@@ -270,7 +276,8 @@ Q -c "update net.fail set on_=true" >/dev/null; Q -c "update customers set walle
 OK=$(Q -c "select ops_check() ? 'open'")
 check "webhook delivery failing -> ops_check still succeeds, alert stays unsent" \
   "$OK $(Q -c "select notified_at is null from ops_alerts where key='wallet.sync_failing'")" "t t"
-Q -c "update net.fail set on_=false" >/dev/null; Q -c "select ops_check()" >/dev/null
+Q -c "update net.fail set on_=false" >/dev/null; Q -c "update ops_alerts set notify_sent_at = now() - interval '11 minutes' where key='wallet.sync_failing'" >/dev/null   # back-off elapsed
+Q -c "select ops_check()" >/dev/null
 check "payload carries counts and error categories, no customer name or phone" \
   "$(Q -c "select count(*) from net.sent where body->>'key'='wallet.sync_failing' and body::text not like '%C1%' and body::text not like '%7800000001%' and body->'detail'->>'HTTP 500'='1'")" "1"
 Q -c "insert into ops_worker_runs(worker,status,finished_at,summary) select 'run-due','partial',now(),'{\"wallet\":{\"auth_error\":true}}' from generate_series(1,3)" >/dev/null

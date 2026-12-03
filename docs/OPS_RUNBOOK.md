@@ -104,20 +104,42 @@ Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist),
   - repeated failures of the user-facing Edge Function actions (`save-link`, `update`, `message`, `sync-class`, `join`);
     only the scheduled `run-due` worker is monitored here;
   - a growing backlog of Wallet cards that are waiting for an update but not failing.
-- Delivery:
-  - The JSON webhook URL comes from Vault, name `mahalli_alert_webhook`. Without it, nothing is sent and
-    `select * from ops_alerts where state='open'` is the dashboard.
-  - A message is sent when an alert opens, again every 6 h while it stays open (`ops_settings.alert_renotify_hours`),
-    and once when it resolves.
-  - Payload: `source, key, category, severity, state, message, detail, first_seen, last_seen, occurrences`. No
-    customer names or phones, no secrets.
-  - Delivery is queued through pg_net and its failure never affects anything else. It is fire-and-forget, so a
-    receiver outage loses that message; the alert stays visible in the table.
-- Setup (owner, manual):
-  1. Create a receiver that accepts a JSON POST over https. Examples: a Slack incoming webhook (via a relay),
-     Discord, or a small Supabase Edge Function that forwards to Telegram or e-mail.
-  2. `select vault.create_secret('<https url>', 'mahalli_alert_webhook');`
-  3. Wait for the next check, or run `select public.ops_check();`. Open alerts are delivered once.
+- Delivery (migration `20261203190000_ops_alert_delivery.sql`, **not yet applied to production**):
+  - **Receiver, from Vault only.** `mahalli_alert_webhook` = the https URL. If it is `https://api.telegram.org/bot<token>/sendMessage`
+    and Vault also has `mahalli_telegram_chat_id` (a number such as `-100123…`, or `@channelname`), the alert goes to Telegram as
+    `{chat_id, text}` (short text: severity, message, key, count, first seen, truncated detail). Any other https URL gets
+    the JSON payload exactly as before. Telegram URL without a valid chat id = "not configured": nothing is sent.
+  - **Confirmed delivery.** The pg_net request id is stored on the alert; each `ops_check` reads the real response
+    (`net._http_response`). Only a 2xx marks the alert notified. `ops_alerts.delivery_state`:
+    `none` (never sent / not configured), `pending` (waiting for the response), `ok`, `failed` (will retry), `gave_up`.
+    `notify_attempts` and `last_delivery_error` (`http_<status>`, `timeout`, `http_error`, `no_response`, `enqueue_failed`; never
+    the response text or URL) show why. A response that never appears counts as `no_response` after 1 hour.
+  - **Bounded retries.** Back-off 10 min x attempt, at most `alert_retry_max` (default 5) attempts, then `gave_up` until the
+    normal re-notify window (`alert_renotify_hours`, 6 h) passes, then one new cycle. A resolved notice that cannot be
+    delivered after 5 attempts is dropped (the table keeps the history). At most `alert_max_per_run` (default 10)
+    requests per check, critical alerts first. One request in flight per alert, so a slow receiver cannot be flooded.
+  - Lifecycle is unchanged: a message when an alert opens, again every 6 h while it stays open, once when it resolves.
+    A resolved notice waits until the open message was confirmed.
+  - Look at failures: `select key, delivery_state, notify_attempts, last_delivery_error, notify_sent_at from ops_alerts where state='open';`
+  - A failing delivery cannot be alerted through the same failing channel: it is visible in the table only, and the external
+    heartbeat below is what notices a dead monitor.
+- **Heartbeat (optional, B3).** Vault `mahalli_heartbeat_url` (https). `ops_check` GETs it as its last step, every 10 minutes,
+  with nothing attached. It is separately guarded: a failing heartbeat never affects alerts, and if `ops_check` itself crashes
+  or pg_cron / the database stops, **no heartbeat is sent**, which is exactly what the external monitor should alert on.
+  Without the secret nothing is sent. The result is in `ops_check()->>'heartbeat'`.
+- Setup (owner, manual; nothing below has been done):
+  1. Telegram: create a bot with @BotFather (keep the token secret), start a chat with it (or add it to a private group/channel),
+     and note the chat id.
+  2. `select vault.create_secret('https://api.telegram.org/bot<TOKEN>/sendMessage', 'mahalli_alert_webhook');`
+     `select vault.create_secret('<chat id>', 'mahalli_telegram_chat_id');`
+     (If `mahalli_alert_webhook` already exists, update it instead of creating a second one.)
+  3. Wait for the next check or run `select public.ops_check();`, then confirm `delivery_state='ok'` on the open alerts.
+  4. External monitor (any uptime service with a heartbeat/"cron monitor" URL and email or Telegram notification; free tiers are
+     typical but check the provider's current terms): create one **heartbeat monitor** with an expected interval of 10 minutes and
+     a grace period of about 25 minutes, put its ping URL in Vault as `mahalli_heartbeat_url`; create one **HTTP monitor** for the
+     site URL (https://hsnq2022022-cyber.github.io/walla-qr/ , expect 200) with a 5-minute interval. Route both to a channel
+     other than the alert bot (e.g. email) so one outage cannot silence both. The heartbeat URL is a secret.
+  5. Rollback: `delete` the three Vault secrets (alerts then stay in the table only) or set `alerts_enabled` to false.
 - Silence everything temporarily: `update ops_settings set value='false' where key='alerts_enabled';`.
 
 ## F-02: merchant e-mail (manual checks; this session cannot read Auth settings: Management API 401)
