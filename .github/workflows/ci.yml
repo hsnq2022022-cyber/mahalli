@@ -42,6 +42,7 @@ jobs:
       - run: node site/tests/lang-detect.js
       - run: node site/tests/security.js
       - run: node site/tests/onboarding.js
+      - run: node site/tests/join-flow.js
       - run: node site/tests/visual-identity.js
       - run: node site/tests/support.js   # file arrives with the Task 7 branch (task/support-page); integrate that branch before relying on this step
       # No retry: a failure here is a real failure (the old file:// flake was fixed in the test itself).

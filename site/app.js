@@ -237,7 +237,7 @@ const ERR_MAP = [
   [/shop_inactive/i,tl('ERR_MAP.shop')],
   [/duplicate_scan/i,tl('ERR_MAP.dup')],
   [/invalid amount/i,tl('ERR_MAP.amount')],
-  [/failed to fetch|networkerror|load failed|network request/i,tl('ERR_MAP.19')],
+  [/failed to fetch|networkerror|load failed|network request|request_timeout/i,tl('ERR_MAP.19')],
 ];
 const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:t('errMsg.1'); };
 
@@ -427,14 +427,21 @@ async function loadCloud(user){
 }
 
 /* ---------- Google Wallet bridge (Edge Function "wallet") ---------- */
+// Customer-page requests must always end: after this long the promise rejects (the request itself may still finish on the
+// server, which is safe: sign-up/login are idempotent per phone number and save-link only reads).
+const REQUEST_TIMEOUT_MS = 20000, WALLET_TIMEOUT_MS = 20000, WALLET_REDIRECT_FALLBACK_MS = 12000;
+const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+  const h = setTimeout(() => reject(new Error('request_timeout')), ms);
+  Promise.resolve(promise).then(v => { clearTimeout(h); resolve(v); }, e => { clearTimeout(h); reject(e); });
+});
 let walletOff = false;
 async function callWallet(action,payload={}){
   if(!SB) return {error:'offline'};
   try{
-    const {data,error}=await SB.functions.invoke('wallet',{body:{action,...payload}});
+    const {data,error}=await withTimeout(SB.functions.invoke('wallet',{body:{action,...payload}}),WALLET_TIMEOUT_MS);
     if(error){ try{ return await error.context.json(); }catch(e){ return {error:'failed'}; } }
     return data||{};
-  }catch(e){ return {error:'failed'}; }
+  }catch(e){ return {error:e&&e.message==='request_timeout'?'timeout':'failed'}; }
 }
 function walletClassSync(){   // owner action: push design / program changes to the Wallet class
   if(!isCloud()||walletOff) return;
@@ -1744,7 +1751,7 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
       :`<form id="jf" class="stack">${phoneField}${pwField('login')}<button class="btn btn-primary btn-block" type="submit">${t('r_join.25')}</button></form>`;
     let mode=uiState.joinMode;
     const draw=()=>{ $('#jfHost',root).innerHTML=formHTML(mode); $('#jf',root).onsubmit=submit; };
-    const submit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
+    const submit=async e=>{ e.preventDefault(); const fd=new FormData(e.target), btn=$('button[type=submit]',e.target); if(btn.disabled) return; btn.disabled=true;   // one request at a time
       const phone=normPhone(fd.get('phone')), pw=fd.get('password');
       if(!validPhone(phone)){ btn.disabled=false; return toast(t('r_join.26')); }
       try{
@@ -1754,17 +1761,28 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
           if(mode==='login'&&!dup) throw new Error('wrong_password');
           code=(dup||await addCustomer({first:fd.get('first'),last:fd.get('last'),phone,cc:fd.get('cc'),birthday:fd.get('birthday'),source:'qr'})).code;
         }else{
-          const {data,error}=mode==='new'
-            ? await SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:null,p_password:pw})
-            : await SB.rpc('member_login',{p_slug:slug,p_cc:fd.get('cc'),p_phone:phone,p_password:pw});
+          const {data,error}=await withTimeout(mode==='new'
+            ? SB.rpc('join_program',{p_slug:slug,p_first:fd.get('first').trim(),p_last:fd.get('last').trim(),p_phone:phone,p_cc:fd.get('cc'),p_birthday:null,p_password:pw})
+            : SB.rpc('member_login',{p_slug:slug,p_cc:fd.get('cc'),p_phone:phone,p_password:pw}),REQUEST_TIMEOUT_MS);
           if(error) throw error;
+          if(!data) throw new Error('failed');
           if(data.error) throw new Error(data.error);
           code=data.code;
         }
         // straight to Google Wallet; the done page is only the fallback (and the retry button)
+        const doneHash=`#/join/${slug}/done?m=${encodeURIComponent(code)}`;
         const r=await callWallet('save-link',{code});
-        if(r&&r.url&&WALLET_URL_RE.test(r.url)){ location.href=r.url; return; }
-        go(`#/join/${slug}/done?m=${encodeURIComponent(code)}`);
+        if(r&&r.url&&WALLET_URL_RE.test(r.url)){
+          // The account exists now. If the browser never leaves this page (navigation blocked or stalled, in-app browser,
+          // Back from Google restoring this page from the cache) the form must not stay dead: fall back to the done page,
+          // which has the "Add to Google Wallet" retry button.
+          const toDone=()=>{ window.removeEventListener('pageshow',onShow); if(root.isConnected) go(doneHash); };
+          const onShow=ev=>{ if(ev.persisted) toDone(); };
+          window.addEventListener('pageshow',onShow);
+          setTimeout(()=>{ if(document.visibilityState==='visible') toDone(); },WALLET_REDIRECT_FALLBACK_MS);
+          location.href=r.url; return;
+        }
+        go(doneHash);
       }catch(err){ btn.disabled=false; toast(errMsg(err)); } };
     bindSeg(root,'jmode',v=>{ mode=uiState.joinMode=v; draw(); });
     draw();
