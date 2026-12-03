@@ -329,3 +329,21 @@ Check what exists before creating: update an existing secret instead of creating
 4. Create the external monitors and confirm the heartbeat and site checks go green.
 5. Apply **A** in a quiet period; test with a throw-away customer: a wrong password, ten wrong passwords (lock), a correct login; watch `ops_alerts` and the lock counts for a few days.
 6. Update `docs/STATUS.md` with what was applied and when.
+
+### 9. Task C execution record (3 Dec 2026, owner-approved, verified on production)
+Applied in this order, with the file contents unchanged: B `ops_alert_delivery` (production version `20261203184353`), then A `customer_login_lockout`
+(`20261203184455`). Production now lists 34 migrations. Public function definitions (68) match a repository-built database after
+comments and whitespace are removed; ACLs of the changed functions are as in section 1 (internal functions `service_role` only).
+- Section 8 steps 3 and 5 are done **except** the Vault secrets, the external monitors and the throw-away customer test, which were deliberately skipped:
+  no `mahalli_alert_webhook`, `mahalli_telegram_chat_id` or `mahalli_heartbeat_url` exists, so `ops_check()` returns `notified: 0` and queues no request;
+  `backup.stale` stays open (never delivered). The lockout was **not** exercised against production (no test rows were created); evidence is the local suite
+  (`customer_lockout.sh`, 75 checks) plus matching definitions and ACLs.
+- Auth (section 5 done): Site URL `https://hsnq2022022-cyber.github.io/mahalli` (as set by the owner, no trailing slash); Redirect URLs
+  `https://hsnq2022022-cyber.github.io/mahalli/` and, temporarily, `https://hsnq2022022-cyber.github.io/walla-qr/`. Remove the old entry once nobody uses it.
+  Not verified: that the Pages site is live at `/mahalli/` and that confirmation/reset e-mails land there.
+- `SITE_ORIGIN` (section 4 done): set to `https://hsnq2022022-cyber.github.io/mahalli`; presence verified by name only. No function was redeployed, so the
+  deployed code's fallback is still the old path until a new instance starts or the functions are redeployed.
+- Leaked-password protection: **not enabled.** The organization is on the Free plan; the feature needs a paid plan as far as I know. Auth minimum password length is still 6 (unchanged).
+- When you later enable alerts: first decide the `backup.stale` question (section 6). Creating `mahalli_alert_webhook` (and the chat id) makes the open
+  `backup.stale` alert deliver at the next `ops_check()` and repeat every `alert_renotify_hours` (6) until a verified backup is recorded.
+  Then run `select public.ops_check();` and read `delivery_state` / `last_delivery_error` in `ops_alerts`.
