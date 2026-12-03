@@ -9,6 +9,7 @@ No test framework is installed in this repository; the scripts below only need N
 | `node site/tests/e2e-cloud-mock.js` | (served over a local http server) Sign-up, sync, team accounts, password recovery, customer edit/delete/export, sync, RPC calls, join page, stale tab, XSS and card-fixation checks against an in-memory fake of Supabase (client logic only) |
 | `node site/tests/onboarding.js` | (local http server, fake Supabase) Onboarding and business type: blank-name sign-up refused, type saved on the owner's own business, back/forward keeps choices, interrupted onboarding resumes, legacy merchants unaffected, no duplicate business, finished owners and staff cannot re-enter setup |
 | `node site/tests/visual-identity.js` | Self-hosted IBM Plex Sans Arabic (Arabic + Latin faces load from our own origin, no request to any other host on the app and legal pages), no Google Fonts host in HTML/CSP, token contrast ≥ 4.5:1, bilingual manifest and link-preview text |
+| `node site/tests/support.js` | `support.html` without a session, in Arabic and English (`lang`/`dir`, text, WhatsApp/email links from `config.js`), served under two different Pages sub-paths; the More menu has exactly one Support item that opens it |
 | `node site/tests/security.js` | CSP, secrets scan, XSS with hostile data and URLs, Wallet redirect allow-list, framing, prototype pollution |
 | `node site/tools/build-legal.js` | Regenerates `privacy.html` / `terms.html` from the app's own messages |
 

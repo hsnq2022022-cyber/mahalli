@@ -10,7 +10,7 @@ const ok = (c, m) => { if (c) out.pass++; else out.fail.push(m); };
 
 (async () => {
   /* 1. CSP present on every page and strict about scripts */
-  for (const f of ['index.html', 'privacy.html', 'terms.html']) {
+  for (const f of ['index.html', 'privacy.html', 'terms.html', 'support.html']) {
     const h = fs.readFileSync(path.join(ROOT, f), 'utf8');
     const m = h.match(/Content-Security-Policy" content="([^"]+)"/);
     ok(!!m, `${f}: Content-Security-Policy meta missing`);

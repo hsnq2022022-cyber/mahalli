@@ -10,7 +10,7 @@
 const CONFIG = {
   appName: tl('CONFIG.1'),
   supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
-  ownerWhatsApp: '9647837597754',   // the platform owner's WhatsApp (trial requests and renewals, paid outside the app)
+  ownerWhatsApp: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.ownerWhatsApp)||'964783759775',   // the platform owner's WhatsApp (trial requests and renewals, paid outside the app)
   scheduledCampaigns: true,   // needs pg_cron + the vault secret from supabase/scheduled-campaigns-setup.sql (done in production)
 };
 
@@ -1373,6 +1373,7 @@ route('app/more',()=>({html:`<div class="view">
       <div class="list">
         <a class="li" href="#/privacy"><span class="ic">${icon('shield')}</span><span class="tx"><b>${t('r_app_more.26')}</b></span>${icon('chev','chev')}</a>
         <a class="li" href="#/terms"><span class="ic">${icon('doc')}</span><span class="tx"><b>${t('r_app_more.27')}</b></span>${icon('chev','chev')}</a>
+        <a class="li" href="support.html"><span class="ic">${icon('phone')}</span><span class="tx"><b>${t('r_app_more.support')}</b></span>${icon('chev','chev')}</a>
         <button class="li" id="out"><span class="ic">${icon('logout')}</span><span class="tx"><b>${t('r_app_more.28')}</b><span>${S.cloud?t('r_app_more.18'):t('r_app_more.19')}</span></span></button>
       </div>
     </div></div>`,

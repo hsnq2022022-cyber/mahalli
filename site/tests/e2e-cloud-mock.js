@@ -294,7 +294,7 @@ const rpc={
     if(db.customers.length!==n-1) throw new Error('delete not sent'); });
   await step('plan: pending shop sees WhatsApp trial request, admin activates it',async()=>{
     db.businesses[0].plan_status='pending'; db.businesses[0].plan_until=null;
-    await p.goto(base+'#/app/subscription'); await p.waitForSelector('a[href^="https://wa.me/9647837597754"]');
+    await p.goto(base+'#/app/subscription'); await p.waitForSelector('a[href^="https://wa.me/964783759775?"]');
     const href=await p.getAttribute('a[href^="https://wa.me/"]','href'); if(!decodeURIComponent(href).includes(db.businesses[0].slug)) throw new Error('shop code missing in WhatsApp text: '+href);
     await p.goto(base+'#/app/home'); await p.waitForSelector('text=not activated yet');
     await p.goto(base+'#/app/admin'); await p.waitForSelector('[data-act="trial"]');
