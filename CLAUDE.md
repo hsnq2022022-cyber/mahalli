@@ -6,6 +6,7 @@ Digital loyalty cards (stamps or points) for local shops. The customer needs **n
 
 ## What is deployed
 - **`site/`** — the product. Static single-page app (vanilla JS, no build step), published by GitHub Pages from **`main` only**, by the `deploy` job of `.github/workflows/ci.yml`, which runs only after the browser, PostgreSQL and Deno jobs all pass. The artifact excludes `tests/`, `tools/`, `eslint.config.mjs` and READMEs (`.github/scripts/prepare-pages.sh`). CI runs on every branch push; it never retries a failing test.
+- **Production vs repository:** several migrations and the repo's `wallet` `index.ts` are NOT deployed (production runs a hybrid `wallet` v12; migration `150000` is applied, `100000`–`140000` and `160000` are not). See "الإنتاج مقابل المستودع" in `docs/STATUS.md` before deploying anything.
 - **Supabase** (project `kaenadpxynaovsibnjfg`): Postgres with RLS, Auth (merchants, email + password), Storage bucket `logos`, Edge Function `wallet` (`supabase/functions/wallet/index.ts`). Schema lives in `supabase/migrations/` (apply in filename order).
 - `lib/`, `android/`, `ios/`, `web/`, `test/` — an **older Flutter customer app, not used** by the product. Do not extend it unless asked.
 
@@ -13,8 +14,8 @@ Digital loyalty cards (stamps or points) for local shops. The customer needs **n
 `index.html` → `security.js`, `i18n-ar.js`, `i18n-en.js`, `lang.js`, `demo-data.js`, vendored libs, `config.js` (public keys only), `app.js` (router + all screens). `privacy.html`/`terms.html` are generated: `node site/tools/build-legal.js`.
 
 ## Commands
-- Tests (need `playwright` + Chromium): `node site/tests/i18n-e2e.js` (VIEWPORT=320x640|390x844|1100x900), `lang-detect.js`, `security.js`, `e2e-cloud-mock.js` — see `site/tests/README.md`. Run all four before pushing site changes.
-- Backend tests (local Postgres on 127.0.0.1:55432, see `loadtest/README.md`): `supabase/tests/loyalty_reliability.sh`, `supabase/tests/ops_reliability.sh`, `supabase/tests/stamp_integrity.sh`, `ops/backup/test_backup.sh`; Deno: `deno test supabase/functions/`. Operations and backups: `docs/OPS_RUNBOOK.md`, `docs/BACKUP.md`.
+- Tests (need `playwright` + Chromium): `node site/tests/i18n-e2e.js` (VIEWPORT=320x640|390x844|1100x900), `lang-detect.js`, `security.js`, `onboarding.js`, `visual-identity.js`, `support.js`, `e2e-cloud-mock.js` — see `site/tests/README.md`. CI runs all of them; run them before pushing site changes.
+- Backend tests (local Postgres on 127.0.0.1:55432, see `loadtest/README.md`): `supabase/tests/loyalty_reliability.sh`, `ops_reliability.sh`, `stamp_integrity.sh`, `permissions.sh`, `wallet_nearby.sh` (all five run in CI); `ops/backup/test_backup.sh` (backups deferred, not in CI); Deno: `deno test supabase/functions/`. Operations and backups: `docs/OPS_RUNBOOK.md`, `docs/BACKUP.md`.
 - Lint: `eslint -c site/eslint.config.mjs site` (needs `eslint`, `@eslint/js`, `globals`).
 - Load tests: `loadtest/` (local targets only). Results and limits: `loadtest/RESULTS.md`.
 
