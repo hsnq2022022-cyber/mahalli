@@ -1,9 +1,11 @@
 // Pure builders for the Google Wallet LoyaltyObject (no I/O, no environment: unit-tested in pass_test.ts).
 // Only fields that exist on LoyaltyObject in the Wallet Objects API are used (checked against the API's
 // discovery document): loyaltyPoints, secondaryLoyaltyPoints, textModulesData (+ localizedHeader/Body),
-// barcode, merchantLocations, notifyPreference.
+// barcode, merchantLocations, notifyPreference, heroImage.
 // Wallet cannot render the website's HTML/CSS; progress is drawn with plain Unicode characters in a text
-// module, which every Android font renders and which needs no hosted image.
+// module, which every Android font renders and which needs no hosted image. Cards with the 'stamps' shape also get
+// the stamp grid as a picture (heroImage, drawn by the wallet-stamps function, see stamp_image.ts).
+import { stampImage } from './stamp_image.ts';
 
 export const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;   // at most one field-update notification request per card per 10 minutes
 
@@ -47,13 +49,14 @@ export function validLocations(branches: any[]): { latitude: number; longitude: 
   return out;
 }
 
-export type PassOptions = { issuer: string; expiry?: string | null; notify?: boolean };
+// stampImageBase: public URL of the wallet-stamps function; without it no heroImage is added (pass unchanged)
+export type PassOptions = { issuer: string; expiry?: string | null; notify?: boolean; stampImageBase?: string };
 
 export function classIdOf(issuer: string, bizId: string): string { return `${issuer}.mahalli_${String(bizId).replace(/-/g, '')}`; }
 export function objectIdOf(issuer: string, code: string): string { return `${issuer}.${code}`; }
 
 export function buildObject(c: any, bundle: any, o: PassOptions) {
-  const { biz, program, branches } = bundle;
+  const { biz, program, branches, design } = bundle;
   const expiry = o.expiry ?? null;
   const required = program.required;
   const left = Math.max(0, required - c.balance);
@@ -102,6 +105,15 @@ export function buildObject(c: any, bundle: any, o: PassOptions) {
   obj.merchantLocations = validLocations(branches);
   // Google: ephemeral (must be sent with each PATCH that should notify) and only honoured for allow-listed fields.
   if (o.notify) obj.notifyPreference = 'NOTIFY_ON_UPDATE';
+  // the stamp grid as a picture, only where the website shows it (stamp program, 'stamps' card shape); the numbers
+  // stay in loyaltyPoints / secondaryLoyaltyPoints / textModulesData above
+  const img = stampImage(o.stampImageBase, program, design, c.balance, biz.default_lang);
+  if (img) {
+    obj.heroImage = {
+      sourceUri: { uri: img.uri },
+      contentDescription: tr(`بطاقة الأختام: ${img.balance} من ${img.required}`, `Stamp card: ${img.balance} of ${img.required}`),
+    };
+  }
   return obj;
 }
 

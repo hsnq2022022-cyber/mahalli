@@ -121,8 +121,10 @@ async function rewardExpiry(customerId: string): Promise<string | null> {
 }
 
 // pass layout lives in pass.ts (pure, unit-tested); `notify` only on the update that follows a stamp / redemption
+// the stamp-grid picture is served by this project's public wallet-stamps function (see stamp_image.ts)
+const STAMP_IMAGES = `${SB_URL.replace(/\/+$/, '')}/functions/v1/wallet-stamps`;
 const buildObject = (c: any, bundle: any, expiry: string | null = null, notify = false) =>
-  buildPass(c, bundle, { issuer: ISSUER!, expiry, notify });
+  buildPass(c, bundle, { issuer: ISSUER!, expiry, notify, stampImageBase: STAMP_IMAGES });
 
 async function requireUser(req: Request) {
   const auth = req.headers.get('Authorization') || '';

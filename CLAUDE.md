@@ -15,7 +15,7 @@ Digital loyalty cards (stamps or points) for local shops. The customer needs **n
 
 ## Commands
 - Tests (need `playwright` + Chromium): `node site/tests/i18n-e2e.js` (VIEWPORT=320x640|390x844|1100x900), `lang-detect.js`, `security.js`, `onboarding.js`, `visual-identity.js`, `support.js`, `e2e-cloud-mock.js` — see `site/tests/README.md`. CI runs all of them; run them before pushing site changes.
-- Backend tests (local Postgres on 127.0.0.1:55432, see `loadtest/README.md`): `supabase/tests/loyalty_reliability.sh`, `ops_reliability.sh`, `stamp_integrity.sh`, `permissions.sh`, `wallet_nearby.sh` (all five run in CI); `ops/backup/test_backup.sh` (backups deferred, not in CI); Deno: `deno test supabase/functions/`. Operations and backups: `docs/OPS_RUNBOOK.md`, `docs/BACKUP.md`.
+- Backend tests (local Postgres on 127.0.0.1:55432, see `loadtest/README.md`): `supabase/tests/loyalty_reliability.sh`, `ops_reliability.sh`, `stamp_integrity.sh`, `permissions.sh`, `wallet_nearby.sh`, `wallet_design_sync.sh` (all six run in CI); `ops/backup/test_backup.sh` (backups deferred, not in CI); Deno: `deno test supabase/functions/`. Operations and backups: `docs/OPS_RUNBOOK.md`, `docs/BACKUP.md`.
 - Lint: `eslint -c site/eslint.config.mjs site` (needs `eslint`, `@eslint/js`, `globals`).
 - Load tests: `loadtest/` (local targets only). Results and limits: `loadtest/RESULTS.md`.
 

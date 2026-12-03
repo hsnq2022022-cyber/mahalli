@@ -126,3 +126,69 @@ Deno.test('15. a changed branch changes the object (what the sync PATCHes), iden
   eq([moved.id, moved.classId, moved.barcode, moved.loyaltyPoints.balance], [before.id, before.classId, before.barcode, before.loyaltyPoints.balance]);
   eq('notifyPreference' in moved, false, 'a location sync never asks Google for a notification');
 });
+
+/* ---------- stamp-grid picture (heroImage) ---------- */
+const BASE = 'https://kaenadpxynaovsibnjfg.supabase.co/functions/v1/wallet-stamps';
+const design = (over: Record<string, unknown> = {}) =>
+  ({ shape: 'stamps', bg: '#0f52ba', fg: '#EEF5FB', accent: '#A6C5D7', emoji: '☕', logo_url: null, ...over });
+const withDesign = (d = design(), p: Record<string, unknown> = {}) => ({ ...bundle(p), design: d });
+const strip = (o: any) => { const { heroImage: _h, ...rest } = o; return rest; };
+
+Deno.test('16. stamp card: heroImage = canonical wallet-stamps URL of the design and the stamp count', () => {
+  const o = build(cust({ balance: 3 }), withDesign(), { stampImageBase: BASE });
+  eq(o.heroImage.sourceUri.uri, `${BASE}?v=1&i=2615&r=8&n=3&bg=0F52BA&fg=EEF5FB&ac=A6C5D7&d=l`);
+  eq(o.heroImage.contentDescription.defaultValue, { language: 'ar', value: 'بطاقة الأختام: 3 من 8' });
+  eq(o.heroImage.contentDescription.translatedValues, [{ language: 'en', value: 'Stamp card: 3 of 8' }]);
+  eq(o.loyaltyPoints.balance, { string: '3/8' }, 'numeric progress kept');
+});
+
+Deno.test('17. the picture adds heroImage and nothing else: every other field is byte-identical', () => {
+  for (const c of [cust(), cust({ balance: 0 }), cust({ balance: 7, rewards: 2 })]) {
+    const before = build(c, withDesign(), { notify: true, expiry: '2027-01-02T00:00:00Z' });
+    const after = build(c, withDesign(), { notify: true, expiry: '2027-01-02T00:00:00Z', stampImageBase: BASE });
+    eq('heroImage' in before, false, 'no base URL -> no picture');
+    eq(JSON.stringify(strip(after)), JSON.stringify(before));
+    eq([after.id, after.classId, after.barcode, after.secondaryLoyaltyPoints, after.notifyPreference],
+      [before.id, before.classId, before.barcode, before.secondaryLoyaltyPoints, 'NOTIFY_ON_UPDATE']);
+  }
+  eq(JSON.stringify(build(cust(), bundle(), { stampImageBase: BASE })), JSON.stringify(build()), 'bundle without design: unchanged');
+});
+
+Deno.test('18. no picture for points programs, other card shapes, unknown icons, bad colours or > 20 stamps', () => {
+  const none = (b: any, c = cust()) => eq('heroImage' in build(c, b, { stampImageBase: BASE }), false, JSON.stringify(b.program) + JSON.stringify(b.design));
+  none(withDesign(design(), { type: 'points', required: 100 }), cust({ balance: 40 }));
+  for (const shape of ['balance', 'progress', 'number']) none(withDesign(design({ shape })));
+  for (const emoji of ['😀', '', null, '<b>', 'dumbbell2']) none(withDesign(design({ emoji })));
+  for (const bg of ['#FFF', 'red', '', null, '#GGGGGG']) none(withDesign(design({ bg })));
+  none(withDesign(design({ accent: '0F52BA' })));
+  for (const required of [0, 21, 100, 8.5, '8', null]) none(withDesign(design(), { required }));
+  none({ ...bundle(), design: null });
+});
+
+Deno.test('19. icons: dumbbell and the weight-lifter alias, every website icon; balance clamped, no customer data in the URL', () => {
+  const uri = (d: any, c = cust()) => build(c, withDesign(d), { stampImageBase: BASE }).heroImage.sourceUri.uri as string;
+  for (const e of ['dumbbell', '🏋️', '🏋']) eq(new URL(uri(design({ emoji: e }))).searchParams.get('i'), 'dumbbell', e);
+  eq(new URL(uri(design({ emoji: '✂️' }))).searchParams.get('i'), '2702');
+  eq(new URL(uri(design({ emoji: '❤️' }))).searchParams.get('i'), '2764');
+  eq(new URL(uri(design(), cust({ balance: 99 }))).searchParams.get('n'), '8', 'clamped to required');
+  eq(new URL(uri(design(), cust({ balance: -2 }))).searchParams.get('n'), '0');
+  const u = uri(design(), cust({ code: 'M-SECRET123', first_name: 'Zainab', last_name: 'Ali', id: 'c0ffee00-0000-4000-8000-000000000001' }));
+  for (const s of ['M-SECRET123', 'Zainab', 'Ali', 'c0ffee00']) eq(u.includes(s), false, `URL leaks ${s}`);
+  eq([...new URL(u).searchParams.keys()].join(), 'v,i,r,n,bg,fg,ac,d');
+  eq(uri(design(), cust({ balance: 3 })) === uri(design(), cust({ balance: 4 })), false, 'a new stamp -> a new URL');
+  eq(uri(design(), cust({ balance: 3, code: 'M-AAAAAAAA' })), uri(design(), cust({ balance: 3, code: 'M-BBBBBBBB' })), 'same picture for every customer');
+});
+
+Deno.test('20. direction from businesses.default_lang: ar -> d=r (right-to-left), en / missing / other -> d=l', () => {
+  const dir = (lang: unknown) => {
+    const b: any = withDesign(); b.biz = { ...b.biz, default_lang: lang };
+    return new URL(build(cust(), b, { stampImageBase: BASE }).heroImage.sourceUri.uri).searchParams.get('d');
+  };
+  eq(dir('ar'), 'r'); eq(dir('en'), 'l'); eq(dir(undefined), 'l'); eq(dir(null), 'l'); eq(dir('AR'), 'l'); eq(dir('fr'), 'l');
+  const ar: any = withDesign(); ar.biz = { ...ar.biz, default_lang: 'ar' };
+  const en: any = withDesign(); en.biz = { ...en.biz, default_lang: 'en' };
+  const oa = build(cust(), ar, { stampImageBase: BASE }), oe = build(cust(), en, { stampImageBase: BASE });
+  eq(oa.heroImage.sourceUri.uri.replace('&d=r', '&d=l'), oe.heroImage.sourceUri.uri, 'only d differs');
+  eq(JSON.stringify(strip(oa)), JSON.stringify(strip(oe)), 'the language changes nothing else on the pass');
+  eq(oa.heroImage.contentDescription, oe.heroImage.contentDescription, 'description already carries ar + en');
+});

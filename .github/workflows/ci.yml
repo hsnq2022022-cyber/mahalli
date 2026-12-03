@@ -60,6 +60,7 @@ jobs:
       - run: bash supabase/tests/permissions.sh
       - run: bash supabase/tests/wallet_nearby.sh
       - run: bash supabase/tests/ops_reliability.sh
+      - run: bash supabase/tests/wallet_design_sync.sh
 
   deno:
     name: Deno tests (Edge Functions)
@@ -72,7 +73,9 @@ jobs:
           node-version: 22
       - run: npm install --no-save --ignore-scripts deno@2.1.4
       - run: npx deno test --no-prompt supabase/functions/
-      - run: npx deno check supabase/functions/wallet/index.ts supabase/functions/join/index.ts
+      - name: Stamp icons match the website (reads site/app.js)
+        run: npx deno test --no-prompt --allow-read=site supabase/functions/wallet-stamps/icons_sync_test.ts
+      - run: npx deno check supabase/functions/wallet/index.ts supabase/functions/join/index.ts supabase/functions/wallet-stamps/index.ts
 
   deploy:
     name: Deploy to GitHub Pages
