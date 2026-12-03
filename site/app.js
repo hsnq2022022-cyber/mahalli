@@ -413,8 +413,8 @@ async function loadCloud(user){
   Object.assign(S.design,{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo:d.logo_url||null,published:d.published});
   for(const [name,res] of [['branches',br],['team',tm],['segments',sg],['campaigns',ca]]) S[name]=res.data.map(COLS[name].from);
   S.customers=cu.data.map(mapCustomer); S.events=ev.data.map(mapEvent).reverse();
-  // anyone who already has real data must never be sent back through onboarding
-  if(!S.onboarded && (S.business.type || S.program.status==='active' || S.branches.length || S.customers.length)) S.onboarded=true;
+  // anyone who already has real data must never be sent back through onboarding (a business type alone is only step 1 of 3)
+  if(!S.onboarded && (S.program.status==='active' || S.branches.length || S.customers.length)) S.onboarded=true;
   synced={
     biz:pick(biz,['name','type','country','currency','timezone','default_lang','langs','onboarded']),
     prog:pick(p,['type','required','reward_type','reward_value','reward_name','points_per_unit','stamps_expire','stamps_expire_days','reward_validity','reward_days','status']),
@@ -768,11 +768,14 @@ route('auth',()=>{
       if(!SB){ toast(t('r_auth.22')); return; }
       const f=new FormData(e.target), btn=$('button[type=submit]',e.target); btn.disabled=true;
       const email=f.get('email').trim(), password=f.get('password');
+      const personName=mode==='in'?'':String(f.get('name')||'').trim(), shopName=mode==='up'?String(f.get('biz')||'').trim():'';
       try{
+        // `required` accepts spaces only: refuse a blank owner/shop name before anything is sent or created
+        if(mode!=='in'&&!personName||mode==='up'&&!shopName) throw new Error('name required');
         if(mode==='team'){
           // team member: own account + one-time invite code from the owner; loadCloud() claims the code
           localStorage.setItem('mahalli:invite',String(f.get('code')).trim().toUpperCase());
-          let {data,error}=await SB.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{name:f.get('name').trim(),team:true}}});
+          let {data,error}=await SB.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{name:personName,team:true}}});
           if(error) throw error;
           if(data.user&&data.user.identities&&data.user.identities.length===0){   // account exists: sign in instead
             ({data,error}=await SB.auth.signInWithPassword({email,password})); if(error) throw error;
@@ -785,7 +788,7 @@ route('auth',()=>{
         }else if(mode==='up'){
           const c=country(f.get('country'));
           const {data,error}=await SB.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,
-            data:{name:f.get('name').trim(),biz:f.get('biz').trim(),country:c.code}}});
+            data:{name:personName,biz:shopName,country:c.code}}});
           if(error) throw error;
           if(data.user&&data.user.identities&&data.user.identities.length===0) throw new Error('already registered');
           if(data.session){ await loadCloud(data.user); return go('#/onboard/1'); }
@@ -1862,6 +1865,7 @@ function render(){
   closeSheet();
   current?.unmount?.();
   const {key,q,slug}=parse();
+  if(key.startsWith('onboard/')&&S.user&&(S.onboarded||(S.cloud&&!isOwner()))) return go(isOwner()?'#/app/home':'#/app/customers');   // finished owners and team members never re-run the setup steps
   if(key.startsWith('app/')&&!S.user){ return go('#/auth'); }
   if(key.startsWith('app/')&&!S.onboarded){ return go('#/onboard/1'); }
   if(key.startsWith('app/')&&S.cloud&&!isOwner()&&!staffMay(key)) return go('#/app/customers');
