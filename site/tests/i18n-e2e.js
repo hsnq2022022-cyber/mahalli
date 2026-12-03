@@ -59,6 +59,14 @@ async function run(lang) {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, locale: lang === 'ar' ? 'ar-IQ' : 'en-US' });
   await ctx.addInitScript(l => localStorage.setItem('mahalli:lang', l), lang);
+  // Hermetic: nothing may reach the real Supabase project (a slow answer made 'unknown-program' time out in CI,
+  // and every run was sending real requests to production). An unknown shop -> public_program returns null.
+  await ctx.route(/^https:\/\/[a-z0-9]+\.supabase\.co\//, r => {
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS' };
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+    const wallet = r.request().url().includes('/functions/v1/wallet');
+    return r.fulfill({ status: wallet ? 404 : 200, contentType: 'application/json', headers: cors, body: wallet ? '{"error":"not_found"}' : 'null' });
+  });
   const page = await ctx.newPage();
   const warnings = [];
   page.on('pageerror', e => results.fail.push(`[${lang}] page error: ${e.message}`));

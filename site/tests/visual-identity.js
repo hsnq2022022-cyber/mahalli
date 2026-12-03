@@ -11,7 +11,7 @@ const css=fs.readFileSync(path.join(root,'styles.css'),'utf8');
 const tok=n=>{ const m=css.match(new RegExp('--'+n+':\\s*(#[0-9a-fA-F]{6})')); return m&&m[1]; };
 for(const t of ['ice','ice-hi','powder','ok','warn','bad']) check(`text token --${t} reaches 4.5:1 on the main blue (${tok(t)})`, contrast(tok(t),tok('sapphire'))>=4.5, contrast(tok(t),tok('sapphire')).toFixed(2));
 for(const t of ['powder','ok','warn','bad']) for(const bg of ['sapphire-2','sapphire-3','ink']) check(`--${t} on --${bg} stays ≥ 4.5:1`, contrast(tok(t),tok(bg))>=4.5);
-for(const f of ['index.html','privacy.html','terms.html','tools/build-legal.js']){ const s=fs.readFileSync(path.join(root,f),'utf8');
+for(const f of ['index.html','privacy.html','terms.html','support.html','tools/build-legal.js']){ const s=fs.readFileSync(path.join(root,f),'utf8');
   check(`${f}: no Google Fonts host (link or CSP)`, !/fonts\.(googleapis|gstatic)\.com/.test(s)); }
 const faces=[...css.matchAll(/@font-face\{[^}]*url\(([^)]+)\)/g)].map(m=>m[1]);
 check('8 @font-face rules (Arabic + Latin × 4 weights)', faces.length===8, String(faces.length));
