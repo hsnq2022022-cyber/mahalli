@@ -6,7 +6,7 @@ const fs = require('fs');
 
 const ROOT = path.resolve(__dirname, '..');
 const INDEX = 'file://' + path.join(ROOT, 'index.html');
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://kaenadpxynaovsibnjfg.supabase.co; connect-src 'self' https://kaenadpxynaovsibnjfg.supabase.co https://api.country.is https://get.geojs.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://kaenadpxynaovsibnjfg.supabase.co; connect-src 'self' https://kaenadpxynaovsibnjfg.supabase.co https://api.country.is https://get.geojs.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'";
 
 const shell = (key, blocks) => `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -18,7 +18,6 @@ const shell = (key, blocks) => `<!DOCTYPE html>
 <meta name="theme-color" content="#0F52BA">
 <title>MAHLI</title>
 <link rel="icon" href="icon-512.png">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="legal-page" data-page="${key}">

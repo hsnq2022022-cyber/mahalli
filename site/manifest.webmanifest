@@ -1,6 +1,7 @@
 {
-  "name": "محلي — بطاقات ولاء",
-  "short_name": "محلي",
+  "name": "MAHLI · محلي — Loyalty cards | بطاقات ولاء",
+  "short_name": "MAHLI محلي",
+  "description": "Loyalty cards in Google Wallet · بطاقات ولاء داخل Google Wallet",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./index.html",
