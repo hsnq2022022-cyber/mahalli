@@ -28,6 +28,16 @@ Everything below that changes production needs the owner's explicit approval fir
 Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist), then
 `select cron.schedule('mahalli-run-due-campaigns','*/5 * * * *', $$<previous command>$$);`. The new tables can stay.
 
+## Stamp rules (one stamp per scan)
+- `earn()` for a **stamps** program accepts exactly one stamp per call and refuses a second stamp for the same customer
+  within `ops_settings.stamp_min_interval_seconds` (default 10) with `duplicate_scan`. A retry with the same
+  `request_id` is answered first and is never affected. Points programs and redemptions are unchanged.
+- Change the interval: `update ops_settings set value='5'::jsonb where key='stamp_min_interval_seconds';` (`0` turns the
+  duplicate guard off; the one-stamp rule stays). The setting is read inside `earn`, so it applies immediately.
+- Deploy order: apply migration `20261203140000` first, then publish the page. A page that was already open keeps the
+  quantity picker until it is reloaded; its requests for 2 or more stamps are answered with an error, never applied.
+- Customer-visible effect: a cashier who presses stamp twice within 10 seconds sees "This customer was just stamped".
+
 ## F-05: cron and worker status
 - Layers:
   - pg_cron only queues the request; "succeeded" in `cron.job_run_details` means queued.

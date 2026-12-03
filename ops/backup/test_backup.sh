@@ -34,10 +34,13 @@ insert into businesses(owner_id,name,slug) values ('$O','Shop','shop');
 update programs set status='active', required=3; update businesses set plan_status='active';
 select set_config('request.jwt.claim.sub','$O',false);
 select add_customer((select id from businesses),'C'||g,'','78000000'||lpad(g::text,2,'0'),'IQ','',null,null) from generate_series(1,25) g;
-select earn(id, 1 + (substr(first_name,2)::int % 5)) from customers;
+update ops_settings set value='0'::jsonb where key='stamp_min_interval_seconds';   -- fixture: many stamps for one customer at once
+select earn(c.id, 1) from customers c, lateral generate_series(1, 1 + (substr(c.first_name,2)::int % 5)) g;
 select redeem(id) from customers where rewards > 0 limit 5;
 SQL
 
+check "fixture really contains stamps, rewards and redemptions (so the backup has real data to carry)" \
+  "$(Q -c "select ((select count(*) from events where kind='earn')>=25)::text||((select count(*) from events where kind='reward_issued')>0)::text||((select count(*) from events where kind='redeem')>0)::text")" "truetruetrue"
 age-keygen -o "$T/key.txt" 2>/dev/null; PUB=$(age-keygen -y "$T/key.txt")
 OUT="$T/out"
 msg=$(SOURCE_DB_URL="$SRV/$SRC" AGE_RECIPIENT="$PUB" VERIFY_DB_URL="$SCRATCH" ops/backup/backup.sh "$OUT" 2>&1); rc=$?

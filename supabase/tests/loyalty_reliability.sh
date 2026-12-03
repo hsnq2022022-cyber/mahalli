@@ -49,6 +49,9 @@ later=0; for f in supabase/migrations/*.sql; do
   Q -f "$f" >/dev/null 2>/tmp/later.err || { later=1; echo "      $f: $(grep -i error /tmp/later.err | head -1)"; }
 done
 check "later migrations apply on top of the loyalty engine" "$later" "0"
+# This suite tests the ledger, idempotency and Wallet mechanics with many stamps per customer in a few seconds.
+# The duplicate-scan interval (supabase/tests/stamp_integrity.sh covers it) would refuse those, so it is switched off here.
+Q -c "update ops_settings set value='0'::jsonb where key='stamp_min_interval_seconds'" >/dev/null 2>&1
 
 AS="select set_config('request.jwt.claim.sub','$O',false);"
 C4=$(Q -c "select id from customers where first_name='C4'"); C5=$(Q -c "select id from customers where first_name='C5'"); C6=$(Q -c "select id from customers where first_name='C6'")
@@ -88,7 +91,7 @@ Q -c "$AS select earn('$C6',1);" >/dev/null; check "legacy callers (no request_i
 # ---------- ledger ----------
 C2=$(Q -c "select id from customers where first_name='C7'" ); Q -c "$AS select add_customer((select id from businesses where slug='shop'),'C7','','7800000077','IQ','',null,null);" >/dev/null
 C7=$(Q -c "select id from customers where first_name='C7'")
-Q -c "$AS select earn('$C7',3); select earn('$C7',6);" >/dev/null
+for i in 1 2 3 4 5 6 7 8; do Q -c "$AS select earn('$C7',1);" >/dev/null; done   # 8 separate scans of one stamp (a scan cannot carry several); the 8th completes the card
 check "reward issuance recorded with its grant and parent earn" "$(Q -c "select count(*) from events r join events p on p.id=r.parent_event_id join reward_grants g on g.id=r.reward_grant_id where r.customer_id='$C7' and r.kind='reward_issued' and p.kind='earn' and r.delta=-8")" "1"
 check "sum of deltas equals the balance for a card created after the migration" "$(Q -c "select (select sum(delta) from events where customer_id='$C7')=balance from customers where id='$C7'")" "t"
 E=$(Q -c "select id from events where customer_id='$C7' and kind='earn' order by created_at desc limit 1")
@@ -96,7 +99,7 @@ out=$(Q -c "$AS select reverse_earn('$E','mistake');" 2>&1); check "reversing st
 Q -c "$AS select earn('$C7',1);" >/dev/null
 E2=$(Q -c "select id from events where customer_id='$C7' and kind='earn' order by created_at desc limit 1")
 Q -c "$AS select reverse_earn('$E2','wrong customer');" >/dev/null
-check "reversal references the original event and restores the balance" "$(Q -c "select (select count(*) from events where kind='reversal' and reverses_event_id='$E2' and delta=-1)||'/'||balance from customers where id='$C7'")" "1/1"
+check "reversal references the original event and restores the balance" "$(Q -c "select (select count(*) from events where kind='reversal' and reverses_event_id='$E2' and delta=-1)||'/'||balance from customers where id='$C7'")" "1/0"
 out=$(Q -c "$AS select reverse_earn('$E2','again');" 2>&1); check "an event cannot be reversed twice" "$(echo "$out" | grep -c 'already reversed')" "1"
 out=$(Q -c "select set_config('request.jwt.claim.sub','$X',false); select reverse_earn('$E2','x');" 2>&1); check "another shop's owner cannot reverse" "$(echo "$out" | grep -c 'not allowed')" "1"
 
@@ -125,7 +128,7 @@ Q -c "$AS select earn('$C4',1);" >/dev/null
 check "success reported for an OLD version keeps it dirty (stamp arrived during sync)" "$(Q -c "select wallet_sync_done('$C4',$claim)")/$(Q -c "select wallet_dirty from customers where id='$C4'")" "f/t"
 claim=$(Q -c "select version from claim_wallet_sync(10,120) where id='$C4'")
 check "success for the current version clears it" "$(Q -c "select wallet_sync_done('$C4',$claim)")/$(Q -c "select wallet_dirty||'/'||wallet_sync_attempts from customers where id='$C4'")" "t/false/0"
-Q -c "$AS select redeem('$C5');" >/dev/null 2>&1; Q -c "$AS select earn('$C5',8);" >/dev/null
+Q -c "$AS select redeem('$C5');" >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8; do Q -c "$AS select earn('$C5',1);" >/dev/null; done
 check "reward issued -> card queued" "$(Q -c "select wallet_dirty from customers where id='$C5'")" "t"
 Q -c "select claim_wallet_sync(10,120);" >/dev/null; Q -c "update customers set wallet_lease_until=now()-interval '1 second' where id='$C5'" >/dev/null
 check "worker died mid-way: lease expires, card is claimed again" "$(Q -c "select count(*) from claim_wallet_sync(10,120) where id='$C5'")" "1"

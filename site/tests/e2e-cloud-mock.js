@@ -16,6 +16,7 @@ const filt=(rows,sp)=>{ for(const [k,v] of sp){ if(['select','order','limit','of
 const bizOf=slug=>db.businesses.find(b=>b.slug===slug);
 const pub=b=>{ if(!b) return null; const p=db.programs.find(x=>x.business_id===b.id), d=db.card_designs.find(x=>x.business_id===b.id); if(!p||p.status!=='active') return null;
   return {name:b.name,slug:b.slug,country:b.country,currency:b.currency,program:{type:p.type,required:p.required,reward_type:p.reward_type,reward_value:p.reward_value,reward_name:p.reward_name},design:{shape:d.shape,bg:d.bg,fg:d.fg,accent:d.accent,emoji:d.emoji,logo_url:d.logo_url}}; };
+let stampGapMs=0; const lastEarn=new Map();   // like ops_settings.stamp_min_interval_seconds (0 = off, tests switch it on where needed)
 const rpc={
   add_customer:a=>{ const c={id:uuid(),business_id:a.p_business,code:'M-'+crypto.randomBytes(5).toString('hex').toUpperCase(),first_name:a.p_first,last_name:a.p_last,phone:a.p_phone,phone_cc:a.p_cc,email:a.p_email||'',birthday:a.p_birthday,gender:a.p_gender,balance:0,earned:0,rewards:0,redeemed:0,source:'manual',joined_at:new Date().toISOString(),last_visit:null}; db.customers.push(c); return c; },
   update_customer:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); if(!c) throw new Error('not allowed'); c.first_name=a.p_first; c.last_name=a.p_last; return c; },
@@ -25,7 +26,10 @@ const rpc={
   admin_businesses:()=>db.businesses.map(b=>({id:b.id,name:b.name,slug:b.slug,owner_email:'h@test.co',created_at:new Date().toISOString(),plan_status:b.plan_status||'pending',plan_until:b.plan_until||null,plan_note:'',customers:db.customers.filter(c=>c.business_id===b.id).length})),
   admin_set_plan:a=>{ const b=db.businesses.find(x=>x.id===a.p_business); b.plan_status=a.p_status; b.plan_until=a.p_days?new Date(Date.now()+a.p_days*864e5).toISOString():null; return {plan_status:b.plan_status,plan_until:b.plan_until}; },
   reset_member_password:()=>'abcd2345wx',
-  earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
+  earn:a=>{ const c=db.customers.find(x=>x.id===a.p_customer), p=db.programs.find(x=>x.business_id===c.business_id);
+    if(p.type==='stamps'){ if(a.p_amount!==1) throw new Error('invalid amount');   // one scan = one stamp, whatever the client sends
+      if(stampGapMs>0&&lastEarn.has(c.id)&&Date.now()-lastEarn.get(c.id)<stampGapMs) throw new Error('duplicate_scan'); }
+    lastEarn.set(c.id,Date.now()); c.balance+=a.p_amount; c.earned+=a.p_amount; c.rewards+=Math.floor(c.balance/p.required); c.balance%=p.required; c.last_visit=new Date().toISOString(); return c; },
   redeem:a=>{ const c=db.customers.find(x=>x.id===a.p_customer); c.rewards--; c.redeemed++; return c; },
   public_program:a=>pub(bizOf(a.p_slug)),
   join_program:a=>{ const b=bizOf(a.p_slug); if(!pub(b)) throw new Error('program not found'); if(!a.p_password||a.p_password.length<6) throw new Error('weak password');
@@ -69,7 +73,7 @@ const rpc={
     //   fault[fn]={mode:'before'} request lost before the server sees it; {mode:'after'} applied, answer lost; {delay:ms}
     const opFn=path.split('/').pop();
     if(path.includes('/rest/v1/rpc/')&&['earn','redeem','resolve_request'].includes(opFn)){
-      const rid=body.p_request_id||null; opLog.push({fn:opFn,rid,cid:body.p_customer});
+      const rid=body.p_request_id||null; opLog.push({fn:opFn,rid,cid:body.p_customer,amt:body.p_amount});
       const f=fault[opFn];
       if(f&&f.mode==='before'){ delete fault[opFn]; return route.abort('failed'); }
       if(f&&f.delay) await new Promise(r=>setTimeout(r,f.delay));
@@ -108,7 +112,7 @@ const rpc={
   await step('activate program',async()=>{ await p.goto(base+'#/app/program'); await p.click('#act'); await p.waitForSelector('.kpis'); });
   await step('add branch w/ coords',async()=>{ await p.goto(base+'#/app/branches'); await p.click('#add'); await p.fill('[name=name]','Karrada'); await p.fill('[name=maps]','https://www.google.com/maps/@33.3,44.4,17z'); await p.click('#save'); await p.waitForTimeout(900); });
   await step('add customer (rpc)',async()=>{ await p.goto(base+'#/app/customers'); await p.click('#addBtn'); await shot('addcust-open'); await p.fill('[name=first]','Sara'); await p.fill('[name=phone]','7801112222'); await p.fill('[name=last]','Ali'); await shot('addcust-filled'); await p.click('#save'); await p.waitForSelector('text=Send the card to the customer'); await shot('addcust-sent'); await p.keyboard.press('Escape'); });
-  await step('stamp (rpc earn)',async()=>{ await p.click('#list .li >> nth=0'); await p.click('#stamp'); await p.click('#go'); await p.waitForSelector('text=Added'); await shot('stamped'); await p.keyboard.press('Escape'); });
+  await step('stamp (rpc earn)',async()=>{ await p.click('#list .li >> nth=0'); await p.click('#stamp'); await p.click('#go'); await p.waitForSelector('text=Stamp added successfully.'); await shot('stamped'); await p.keyboard.press('Escape'); });
   await step('live sync: QR sign-up and stamps from another device appear without reload, no duplicates',async()=>{
     await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
     for(let i=0;i<40&&!rt;i++) await p.waitForTimeout(100);
@@ -185,6 +189,59 @@ const rpc={
     if(after.filter(x=>x.fn==='earn').length!==1) throw new Error('an extra earn was sent');
     if(sara().balance-b0!==1) throw new Error('balance moved by '+(sara().balance-b0));
     if(await p.evaluate(()=>opsLoad().length)) throw new Error('resolved operation still pending'); await closeSheet(); });
+  // ---------- one stamp per scan, cashier feedback, designs never touch balances ----------
+  const toastNow=()=>p.evaluate(()=>{ const t=document.querySelector('#toast'); return t&&t.classList.contains('show')?t.textContent:''; });
+  await step('stamp sheet: no quantity control; one press = one stamp of 1; success only after the server answers; button stays off',async()=>{
+    await serveSara();
+    const ctrl=await p.evaluate(()=>({inc:!!document.querySelector('#inc'),dec:!!document.querySelector('#dec'),n:!!document.querySelector('#n'),stepper:!!document.querySelector('.stepper')}));
+    if(Object.values(ctrl).some(Boolean)) throw new Error('quantity control still present '+JSON.stringify(ctrl));
+    const e0=sara().earned, n0=opLog.length; fault.earn={delay:1200};
+    await p.click('#go'); await p.waitForTimeout(400);
+    if(/Stamp added successfully/.test(await toastNow())) throw new Error('success shown before the server answered');
+    if(!(await p.evaluate(()=>document.querySelector('#go').disabled))) throw new Error('button not locked while the request runs');
+    await p.waitForFunction(()=>/Stamp added successfully\./.test(document.querySelector('#toast').textContent)); await settle();
+    const calls=since(n0,'earn'); if(calls.length!==1||calls[0].amt!==1) throw new Error('earn calls '+JSON.stringify(calls));
+    if(sara().earned-e0!==1) throw new Error('earned moved by '+(sara().earned-e0));
+    const wasDisabled=await p.evaluate(()=>{ const b=document.querySelector('#go'); const d=b.disabled; b.onclick&&b.onclick(); return d; });   // even a direct call of the handler
+    await settle(); if(!wasDisabled||since(n0,'earn').length!==1) throw new Error('a second stamp could be sent from the same scan');
+    await closeSheet(); });
+  await step('a refused stamp (duplicate scan) shows the server error, never a success, and awards nothing; the button stays usable',async()=>{
+    stampGapMs=10000; await serveSara();   // Sara was stamped a moment ago
+    const e0=sara().earned, n0=opLog.length; await p.click('#go'); await p.waitForSelector('text=just stamped'); await settle();
+    const msg=await toastNow(); stampGapMs=0;
+    if(/Stamp added successfully/.test(msg)) throw new Error('success shown for a refused stamp: '+msg);
+    if(sara().earned!==e0) throw new Error('a refused stamp changed the balance');
+    if(since(n0,'earn').length!==1) throw new Error('requests: '+JSON.stringify(since(n0)));
+    if(await p.evaluate(()=>document.querySelector('#go').disabled)) throw new Error('button stayed disabled after a failure');
+    await closeSheet(); });
+  await step('an old page that still asks for several stamps gets an error, not extra stamps',async()=>{
+    const e0=sara().earned; await serveSara();
+    await p.evaluate(()=>{ const c=S.customers.find(x=>x.first==='Sara'); return earn(c,5,crypto.randomUUID()).catch(()=>{}); }); await settle();
+    if(sara().earned!==e0) throw new Error('a 5-stamp request was applied'); await closeSheet(); });
+  await step('a lost request shows a failure (not success); pressing again applies it exactly once',async()=>{
+    const e0=sara().earned; fault.earn={mode:'before'}; await serveSara(); await p.click('#go'); await p.waitForSelector('text=may or may not have been saved'); await settle();
+    if(/Stamp added successfully/.test(await toastNow())||sara().earned!==e0) throw new Error('success or change after a lost request');
+    await p.click('#go'); await p.waitForFunction(()=>/Stamp added successfully\./.test(document.querySelector('#toast').textContent)); await settle();
+    if(sara().earned-e0!==1) throw new Error('earned moved by '+(sara().earned-e0)); await closeSheet(); });
+  await step('card design update: balances, history and rewards untouched; no customer or ledger request is made',async()=>{
+    const snap=()=>JSON.stringify({c:db.customers.map(x=>[x.id,x.balance,x.earned,x.rewards,x.redeemed,x.last_visit]),e:db.events.length});
+    const before=snap(), l0=log.length, n0=opLog.length;
+    await p.goto(base+'#/app/designer'); await p.click('[data-seg=tab] [data-v=colors]'); await p.click('[data-pal="2"]');
+    await p.click('[data-seg=tab] [data-v=icon]'); await p.click('.emoji-grid button >> nth=3');
+    await p.click('[data-seg=tab] [data-v=shape]'); await p.click('[data-shape=progress]'); await p.click('#pub'); await p.waitForTimeout(1500);
+    const d=db.card_designs[0]; if(d.shape!=='progress'||!d.published) throw new Error('the design edit did not reach the server (test would be vacuous): '+JSON.stringify(d));
+    if(snap()!==before) throw new Error('customers or ledger changed after a design update');
+    const touched=log.slice(l0).filter(x=>/\/rest\/v1\/(customers|events|reward_grants)|rpc\/(earn|redeem|reverse_earn|resolve_request)/.test(x)&&!/^GET/.test(x));
+    if(touched.length||opLog.length!==n0) throw new Error('design update made customer/ledger requests: '+touched.join(' | '));
+    await p.goto(base+'#/app/home'); await p.reload(); await p.waitForSelector('.kpis',{timeout:8000});
+    const shown=await p.evaluate(()=>S.customers.map(c=>[c.first,c.balance,c.earned,c.rewards,c.redeemed]));
+    const server=db.customers.map(c=>[c.first_name,c.balance,c.earned,c.rewards,c.redeemed]);
+    if(JSON.stringify(shown.sort())!==JSON.stringify(server.sort())) throw new Error('dashboard shows other balances than the server: '+JSON.stringify(shown)+' vs '+JSON.stringify(server)); });
+  await step('stamp-expiry box: empty or 0 never reaches the server',async()=>{
+    await p.goto(base+'#/app/program'); await p.click('[data-seg=exp] [data-v=days]'); await p.fill('#expIn','45'); await p.fill('#expIn',''); await p.fill('#expIn','0'); await p.fill('#expIn','-3');
+    const v=await p.evaluate(()=>S.program.stampsExpireDays); if(v!==45) throw new Error('stampsExpireDays became '+v);
+    await p.click('[data-seg=exp] [data-v=never]'); });
+
   await step('campaign (wallet off)',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','hello'); await p.click('#sendC'); await p.waitForSelector('text=requires Google Wallet to be activated first'); });
   await step('campaign over WhatsApp: one prefilled link per customer',async()=>{ await p.goto(base+'#/app/campaigns'); await p.fill('#ctext','Weekend offer');
     await p.click('#waC'); await p.waitForSelector('#waList a[href^="https://wa.me/964"]');

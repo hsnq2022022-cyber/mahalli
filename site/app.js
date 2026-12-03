@@ -235,6 +235,8 @@ const ERR_MAP = [
   [/team_limit/i,tl('ERR_MAP.21')],
   [/plan_inactive/i,tl('ERR_MAP.plan')],
   [/shop_inactive/i,tl('ERR_MAP.shop')],
+  [/duplicate_scan/i,tl('ERR_MAP.dup')],
+  [/invalid amount/i,tl('ERR_MAP.amount')],
   [/failed to fetch|networkerror|load failed|network request/i,tl('ERR_MAP.19')],
 ];
 const errMsg = e => { const m=String((e&&(e.message||e.error_description||e.details))||e||''); const hit=ERR_MAP.find(([r])=>r.test(m)||r.test(e?.code||'')); return hit?hit[1]:t('errMsg.1'); };
@@ -1100,22 +1102,21 @@ function serveCustomer(c,after){
   const render=(pop=-1)=>`${passHTML({name:shortName(c),count:c.balance,code:c.code,qr:false,popIndex:pop})}
     ${c.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${fmt(c.rewards)} ${t('serveCustomer.1')}</b><span>${esc(rewardText())}</span></div><button class="btn btn-sm" id="redeem">${t('serveCustomer.2')}</button></div>`:''}
     ${pts?`<div class="field"><label>${t('serveCustomer.3')} (${S.business.currency})</label><input class="input ltr" id="amt" type="number" min="0" inputmode="decimal" style="text-align:left" placeholder="0"><span class="hint">${t('serveCustomer.4',{p0:fmt(p.pointsPerUnit),p1:S.business.currency})}</span></div>`
-         :`<div class="field"><span class="label">${t('serveCustomer.5')}</span><div class="stepper"><button type="button" id="dec">−</button><output id="n">1</output><button type="button" id="inc">+</button></div></div>`}`;
+         :''}`;   // stamps: no quantity control. One successful scan is exactly one stamp (the server enforces it too)
   openSheet(esc(fullName(c)),`<div id="srv">${render()}</div>`,
     `<button class="btn btn-ghost" data-close-sheet>${t('serveCustomer.8')}</button><button class="btn btn-primary" id="go">${icon('check')} ${pts?t('serveCustomer.6'):t('serveCustomer.7')}</button>`,
     sh=>{
-      let n=1; const ctx={op:null,inflight:null};
+      const ctx={op:null,inflight:null}; let stamped=false;   // stamped: this scan has already produced its stamp
       const opErr=e=>toast(isNetErr(e)?t('op.retry'):errMsg(e));
       const wire=()=>{
-        $('#inc',sh)&&($('#inc',sh).onclick=()=>{n=Math.min(10,n+1);$('#n',sh).textContent=n;});
-        $('#dec',sh)&&($('#dec',sh).onclick=()=>{n=Math.max(1,n-1);$('#n',sh).textContent=n;});
         $('#redeem',sh)&&($('#redeem',sh).onclick=async()=>{ let res; try{ res=await runOp(ctx,'redeem',c,1,id=>redeem(c,id)); }catch(e){ return opErr(e); }
           if(res.stopped){ $('#srv',sh).innerHTML=render(); wire(); after&&after(); return; } toast(t('serveCustomer.9')); $('#srv',sh).innerHTML=render(); wire(); after&&after(); });
       };
       wire();
       $('#go',sh).onclick=async()=>{
         if(p.status!=='active'){ toast(t('serveCustomer.10')); return; }
-        let amount=n;
+        if(stamped) return;   // a stamp is awarded once per scan: to stamp again, scan again
+        let amount=1;
         if(pts){ const v=+($('#amt',sh).value||0); amount=Math.floor(v/(p.pointsPerUnit||1)); if(amount<1){ toast(t('serveCustomer.11')); return; } }
         const before=c.balance; let got;
         const goBtn=$('#go',sh); goBtn.disabled=true;
@@ -1124,8 +1125,11 @@ function serveCustomer(c,after){
         goBtn.disabled=false;
         if(res.stopped){ $('#srv',sh).innerHTML=render(); wire(); after&&after(); return; }
         got=res.out;
+        if(!pts){ stamped=true; goBtn.disabled=true; }   // confirmed by the server: the button stays off until the next scan
         $('#srv',sh).innerHTML=render(got?-1:Math.min(before+amount-1,p.required-1)); wire();
-        toast(got?`${t('serveCustomer.15',{p0:got>1?fmt(got)+t('serveCustomer.12'):t('serveCustomer.13')})} 🎉`:`${t('serveCustomer.14')} ${fmt(amount)} ${unitLabel()}`);
+        // shown only now, after the backend has confirmed the transaction
+        toast(pts?(got?`${t('serveCustomer.15',{p0:got>1?fmt(got)+t('serveCustomer.12'):t('serveCustomer.13')})} 🎉`:`${t('serveCustomer.14')} ${fmt(amount)} ${unitLabel()}`)
+                 :`${t('serveCustomer.stampOk')}${got?` ${t('serveCustomer.15',{p0:got>1?fmt(got)+t('serveCustomer.12'):t('serveCustomer.13')})} 🎉`:''}`);
         after&&after();
       };
     });
@@ -1436,7 +1440,7 @@ route('app/program',()=>{
     $('#ppuIn',root).oninput=e=>p.pointsPerUnit=Math.max(1,+e.target.value||1);
     bindSeg(root,'exp',v=>{p.stampsExpire=v;$('#expD',root).hidden=v!=='days';});
     bindSeg(root,'val',v=>{p.rewardValidity=v;$('#valD',root).hidden=v!=='limited';});
-    $('#expIn',root).oninput=e=>p.stampsExpireDays=+e.target.value;
+    $('#expIn',root).oninput=e=>{ const v=Math.floor(+e.target.value); if(v>=1&&v<=3650) p.stampsExpireDays=v; };   // an empty box keeps the last valid value
     $('#valIn',root).oninput=e=>p.rewardDays=+e.target.value;
     $('#draft',root).onclick=()=>{ save(); toast(t('r_app_program.39')); };
     $('#act',root).onclick=()=>{ if(!p.rewardName.trim()) return toast(t('r_app_program.40')); p.status='active'; save(); walletClassSync(); toast(t('r_app_program.41')); go('#/app/home'); };
