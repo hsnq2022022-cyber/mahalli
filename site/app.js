@@ -10,7 +10,7 @@
 const CONFIG = {
   appName: tl('CONFIG.1'),
   supportEmail: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.supportEmail)||'support@your-domain.com',   // set in config.js
-  ownerWhatsApp: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.ownerWhatsApp)||'9647837597754',   // the platform owner's WhatsApp (trial requests and renewals, paid outside the app)
+  ownerWhatsApp: (window.MAHALLI_CONFIG&&window.MAHALLI_CONFIG.ownerWhatsApp)||'964783759775',   // the platform owner's WhatsApp (trial requests and renewals, paid outside the app)
   scheduledCampaigns: true,   // needs pg_cron + the vault secret from supabase/scheduled-campaigns-setup.sql (done in production)
 };
 
