@@ -351,7 +351,7 @@ check "per-shop cap still enforced on the verified path (shop 'other' now has 60
   "$(Q -c "select join_program_verified('10.1.1.1',false,'other','Cap','','7750000001','IQ',null,'password1')" 2>&1 | grep -c 'too many joins')" "1"
 
 echo "--- grants"
-for f in "join_program_verified(text,boolean,text,text,text,text,text,date,text)" "_join_core(text,text,text,text,text,date,text)" "claim_campaigns(uuid,int,int)" \
+for f in "join_program_verified(text,boolean,text,text,text,text,text,date,text)" "_join_core(text,text,text,text,text,text,date,text)" "claim_campaigns(uuid,int,int)" \
          "campaign_record(uuid,uuid,jsonb)" "worker_run_begin(text,int)" "ops_check()" "ops_record_backup(text,text,jsonb)" "run_due_tick()"; do
   check "anon and authenticated cannot execute $f" \
     "$(Q -c "select has_function_privilege('anon','public.$f','execute') or has_function_privilege('authenticated','public.$f','execute')")" "f"
