@@ -10,6 +10,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { AuthError, syncPendingCards } from './wallet_sync.ts';
 import { runCampaigns, runStatus } from './campaigns.ts';
+import { buildObject as buildPass, classIdOf, messageRequest, objectIdOf, shouldNotify } from './pass.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': new URL((Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr')).origin,
@@ -80,16 +81,16 @@ async function gfetch(sa: any, method: string, path: string, body?: unknown) {
 }
 
 /* ---------- pass builders ---------- */
-const classId = (biz: any) => `${ISSUER}.mahalli_${String(biz.id).replace(/-/g, '')}`;
-const objectId = (code: string) => `${ISSUER}.${code}`;
+const classId = (biz: any) => classIdOf(ISSUER!, biz.id);
+const objectId = (code: string) => objectIdOf(ISSUER!, code);
 
 async function loadBusinessBundle(businessId: string) {
   const [b, p, d, br] = await Promise.all([
     admin.from('businesses').select('*').eq('id', businessId).single(),
     admin.from('programs').select('*').eq('business_id', businessId).single(),
     admin.from('card_designs').select('*').eq('business_id', businessId).single(),
-    admin.from('branches').select('lat,lng').eq('business_id', businessId).eq('active', true).eq('nearby', true)
-      .not('lat', 'is', null).not('lng', 'is', null).limit(10),
+    admin.from('branches').select('lat,lng,active,nearby').eq('business_id', businessId).eq('active', true).eq('nearby', true)
+      .not('lat', 'is', null).not('lng', 'is', null).order('created_at').order('id').limit(50),   // pass.ts validates and keeps 10
   ]);
   for (const r of [b, p, d, br]) if (r.error) throw r.error;
   return { biz: b.data, program: p.data, design: d.data, branches: br.data ?? [] };
@@ -119,26 +120,9 @@ async function rewardExpiry(customerId: string): Promise<string | null> {
   return data?.[0]?.expires_at ?? null;
 }
 
-function buildObject(c: any, bundle: any, expiry: string | null = null) {
-  const { biz, program, branches } = bundle;
-  const left = Math.max(0, program.required - c.balance);
-  const isPoints = program.type === 'points';
-  const obj: any = {
-    id: objectId(c.code), classId: classId(biz), state: 'ACTIVE',
-    accountId: c.code, accountName: `${c.first_name} ${c.last_name}`.trim(),
-    loyaltyPoints: {
-      label: isPoints ? 'النقاط' : 'الأختام',
-      balance: isPoints ? { int: c.balance } : { string: `${c.balance}/${program.required}` },
-    },
-    barcode: { type: 'QR_CODE', value: c.code, alternateText: c.code },
-    textModulesData: [
-      { id: 'next', header: 'المكافأة القادمة', body: c.rewards > 0 ? `${c.rewards} مكافأة جاهزة 🎉${expiry ? ` · صالحة حتى ${String(expiry).slice(0, 10)}` : ''}` : `${left} متبقية` },
-      { id: 'reward', header: 'المكافأة', body: program.reward_name || 'صنف مجاني' },
-    ],
-  };
-  if (branches.length) obj.merchantLocations = branches.map((b: any) => ({ latitude: b.lat, longitude: b.lng }));
-  return obj;
-}
+// pass layout lives in pass.ts (pure, unit-tested); `notify` only on the update that follows a stamp / redemption
+const buildObject = (c: any, bundle: any, expiry: string | null = null, notify = false) =>
+  buildPass(c, bundle, { issuer: ISSUER!, expiry, notify });
 
 async function requireUser(req: Request) {
   const auth = req.headers.get('Authorization') || '';
@@ -155,7 +139,7 @@ async function sendMessages(sa: any, rows: any[], header: string, text: string) 
     for (let c = queue.pop(); c; c = queue.pop()) {
       try {
         const r = await gfetch(sa, 'POST', `loyaltyObject/${objectId(c.code)}/addMessage`,
-          { message: { header, body: text, messageType: 'TEXT_AND_NOTIFY' } });
+          messageRequest(header, text));
         if (r.ok) result.sent++; else if (r.status === 404) result.not_in_wallet++; else result.failed++;
       } catch { result.failed++; }
     }
@@ -225,7 +209,7 @@ Deno.serve(async (req) => {
           },
           nextBatch: async (cid, n) => (await rpc('campaign_next_batch', { p_campaign: cid, p_owner: runId, p_limit: n, p_lease_seconds: 180 })) ?? [],
           send: (r, header, text) => gfetch(sa, 'POST', `loyaltyObject/${objectId(r.code)}/addMessage`,
-            { message: { header, body: String(text).slice(0, 180), messageType: 'TEXT_AND_NOTIFY' } }),
+            messageRequest(header, String(text))),
           record: async (cid, results) => { await rpc('campaign_record', { p_campaign: cid, p_owner: runId, p_results: results }); },
           finish: async (cid, release, reason) => String(await rpc('campaign_finish', { p_campaign: cid, p_owner: runId, p_release: release, p_reason: reason })),
         });
@@ -267,7 +251,7 @@ Deno.serve(async (req) => {
       const { data: c } = await user.from('customers').select('*').eq('id', body.customer_id).maybeSingle();   // RLS: members only
       if (!c) return json({ error: 'not_found' }, 404);
       const bundle = await loadBusinessBundle(c.business_id);
-      const obj = buildObject(c, bundle, await rewardExpiry(c.id));
+      const obj = buildObject(c, bundle, await rewardExpiry(c.id), shouldNotify(c.wallet_synced_at));   // the background worker never asks for a notification
       const r = await gfetch(sa, 'PATCH', `loyaltyObject/${obj.id}`, obj);
       const settle = (note: string | null) => c.wallet_version === undefined ? null
         : admin.rpc('wallet_sync_done', { p_customer: c.id, p_version: c.wallet_version, p_note: note });
