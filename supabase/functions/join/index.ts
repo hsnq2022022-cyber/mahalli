@@ -11,7 +11,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { decide, verifyTurnstile } from './captcha.ts';
 import { clientIp, validJoin } from './validate.ts';
 
-const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr').replace(/\/+$/, '');
+const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/mahalli').replace(/\/+$/, '');
 const CORS = {
   'Access-Control-Allow-Origin': new URL(SITE).origin,
   'Vary': 'Origin',

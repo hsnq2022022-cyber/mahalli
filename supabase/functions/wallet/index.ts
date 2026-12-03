@@ -13,7 +13,7 @@ import { runCampaigns, runStatus } from './campaigns.ts';
 import { buildObject as buildPass, classIdOf, messageRequest, objectIdOf, shouldNotify } from './pass.ts';
 
 const CORS = {
-  'Access-Control-Allow-Origin': new URL((Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr')).origin,
+  'Access-Control-Allow-Origin': new URL((Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/mahalli')).origin,
   'Vary': 'Origin',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -32,7 +32,7 @@ const admin = createClient(SB_URL, SERVICE, { auth: { persistSession: false } })
 // Campaigns may use 60 % of it, so Wallet card updates are never starved by a long campaign.
 const RUN_BUDGET_MS = Math.min(Math.max(Number(Deno.env.get('RUN_DUE_BUDGET_MS')) || 90_000, 10_000), 100_000);
 // The public origin is fixed on the server: a caller can never choose logo URLs or JWT origins.
-const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/walla-qr').replace(/\/+$/, '');
+const SITE = (Deno.env.get('SITE_ORIGIN') || 'https://hsnq2022022-cyber.github.io/mahalli').replace(/\/+$/, '');
 
 /* ---------- Google auth ---------- */
 const enc = new TextEncoder();

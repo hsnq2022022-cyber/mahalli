@@ -137,7 +137,7 @@ Rollback: re-deploy `wallet` v11 (it only uses the old RPCs, which still exist),
   4. External monitor (any uptime service with a heartbeat/"cron monitor" URL and email or Telegram notification; free tiers are
      typical but check the provider's current terms): create one **heartbeat monitor** with an expected interval of 10 minutes and
      a grace period of about 25 minutes, put its ping URL in Vault as `mahalli_heartbeat_url`; create one **HTTP monitor** for the
-     site URL (https://hsnq2022022-cyber.github.io/walla-qr/ , expect 200) with a 5-minute interval. Route both to a channel
+     site URL (https://hsnq2022022-cyber.github.io/mahalli/ , expect 200) with a 5-minute interval. Route both to a channel
      other than the alert bot (e.g. email) so one outage cannot silence both. The heartbeat URL is a secret.
   5. Rollback: `delete` the three Vault secrets (alerts then stay in the table only) or set `alerts_enabled` to false.
 - Silence everything temporarily: `update ops_settings set value='false' where key='alerts_enabled';`.
@@ -153,7 +153,7 @@ Nothing in the code can make e-mail delivery work; it is configuration. In the S
    delivers to the project team's own addresses and at a few messages per hour, so real merchants never receive
    the confirmation e-mail. Use Resend, Brevo, Amazon SES or Postmark, with a verified sender domain (SPF/DKIM).
 2. Authentication → URL Configuration:
-   - Site URL = `https://hsnq2022022-cyber.github.io/walla-qr/`.
+   - Site URL = `https://hsnq2022022-cyber.github.io/mahalli/`.
    - Redirect URLs include exactly that URL (and the custom domain if one is added later).
 3. Authentication → Sign In / Providers → Email: "Confirm email" **ON** (do not disable it). Keep "Secure email
    change" ON. Set a minimum password length of 8 or more.
@@ -235,3 +235,97 @@ Boundaries of this protection (reviewed, not changed):
   (`member_login`, unchanged, limited to 20 attempts per 15 minutes per IP plus a 5-failure lockout).
 - The per-IP limits rely on `cf-connecting-ip`/`_client_ip()` being set by Cloudflare. Not verified by an experiment
   against production (that would need real requests with forged headers); the reasoning is in `validate.ts`.
+
+## Production readiness checklist: Task A (customer lockout) and Task B (alert delivery)
+Nothing below has been done or verified in production. Every check is **read-only** and is run by the owner or an authorized
+operator in the Supabase SQL editor / CLI; never select a secret's value. Canonical site URL:
+`https://hsnq2022022-cyber.github.io/mahalli/` (the repository was renamed from `walla-qr`; the old path is not expected to work).
+
+### 1. Migrations: dependencies and order
+| Migration | Needs (must already be applied) | Touches |
+|---|---|---|
+| `20261203180000_customer_login_lockout.sql` (A) | `20261202110000` (customer_secrets), `20261202230000` (rate_limits), `20261202270000` (`_plan_ok`), `20261203130000` (`join_program_verified`, `captcha_required`) | `customer_secrets` (+`window_start`), `rate_limits` rows, `_check_password`, `_join_core` (7 -> 8 args), `join_program`, `join_program_verified`, `member_login`, `reset_member_password` |
+| `20261203190000_ops_alert_delivery.sql` (B) | `20261203100000` (cron ticks, `ops_classify_ticks`), `20261203120000` (`ops_alerts`, `ops_settings`, `ops_check`) | `ops_alerts` (+6 columns), `ops_settings` (+2 rows), `_ops_notify`, `ops_check`, new `_ops_send`, `ops_classify_alert_deliveries`, `_ops_heartbeat` |
+- A and B do not depend on each other: applying them in either order, and rolling back either one alone or both in reverse order,
+  was tested locally (`supabase/tests/migration_rollback.sh`). Each file is safe to apply statement by statement (no gap without a
+  working `_join_core` / `ops_check`); apply each in a single transaction anyway.
+- **Rollback scripts** (not in the migration path, never auto-applied, tested locally only): `supabase/rollback/20261203180000_customer_login_lockout.down.sql`
+  and `supabase/rollback/20261203190000_ops_alert_delivery.down.sql`. They restore the previous function definitions and ACLs
+  exactly, keep all business data (password hashes, `failed_attempts`, `locked_until`, alert rows), drop only what the migration added
+  (A: `window_start`, the `login_fail` counters; B: the six delivery columns, the two settings rows, the new functions) and do not
+  touch Vault secrets. After B is rolled back, delete or replace a Telegram URL left in `mahalli_alert_webhook` (the old code would
+  send it the legacy JSON body and Telegram would reject it).
+- Recommended order and checks: section 7 below.
+
+### 2. Read-only checks of what production has (run before applying anything)
+1. Applied migrations vs the repository:
+   `select version, name from supabase_migrations.schema_migrations order by version;` and compare with `ls supabase/migrations`.
+   (A corrective `fix_campaigns_guard_invoker` exists only in production history. `20261203160000` is documented as not applied.)
+2. Is A or B already there?
+   `select proname, pronargs from pg_proc where pronamespace = 'public'::regnamespace and proname in ('_join_core','_login_fail_blocked','_ops_send','_ops_heartbeat') order by 1, 2;`
+   Before A: `_join_core` with 7 args only; after A: 8 args, plus both `_login_fail_*`. Before B: no `_ops_send`.
+3. Prerequisites: `select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('_rate_ok_ip','_plan_ok','join_program_verified','ops_classify_ticks','ops_check');` must be 5.
+4. Definition drift (optional, strongest): `select md5(pg_get_functiondef('public.member_login(text,text,text,text)'::regprocedure));` and the same for `join_program` / `_check_password`, compared with the same query on a local database built from the repository.
+5. Cron jobs: `select jobname, schedule, active from cron.job where jobname like 'mahalli-%';` expect `mahalli-ops-check` (*/10) and the run-due job (*/5) active.
+6. Current alerts: `select key, severity, state, notified_at from ops_alerts order by state, key;`
+
+### 3. Vault secrets (names only: `select name, created_at from vault.secrets where name like 'mahalli_%' order by name;`)
+| Name | Needed for | Required? |
+|---|---|---|
+| `mahalli_cron_secret` | `run_due_tick()` and the `wallet` function's `verify_cron_secret` | already required by the existing worker |
+| `mahalli_alert_webhook` | alert delivery (a Telegram `sendMessage` URL or any https receiver) | only to receive alerts |
+| `mahalli_telegram_chat_id` | Telegram mode (a number such as `-100…`, or `@channelname`) | only with a Telegram webhook URL |
+| `mahalli_heartbeat_url` | external dead-man's switch (https) | optional |
+Check what exists before creating: update an existing secret instead of creating a second one with the same name.
+
+### 4. Edge Function secrets (names only: `supabase secrets list --project-ref kaenadpxynaovsibnjfg`)
+- `wallet`: `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `SITE_ORIGIN`; optional `RUN_DUE_BUDGET_MS`.
+  Set `SITE_ORIGIN` to **`https://hsnq2022022-cyber.github.io/mahalli`** (no trailing slash needed). If it is unset the code now
+  defaults to that value; before this change the default pointed at the old `/walla-qr` path, which only affected the pass-logo
+  fallback (`<SITE_ORIGIN>/icon-512.png`); CORS and the Wallet `origins` use only the host.
+- `join` (not used by the page, CAPTCHA not enabled): `TURNSTILE_SECRET_KEY`, optional `TURNSTILE_HOSTNAME`, `SITE_ORIGIN`. Not needed for A or B.
+- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` are provided by the platform.
+- Neither migration needs a new Edge Function secret and neither requires deploying a function (the `SITE_ORIGIN` default change in
+  `wallet`/`join` only takes effect when those functions are redeployed; setting the secret takes effect without that).
+
+### 5. Supabase Auth URL configuration (dashboard: Authentication, URL Configuration; owner action, not verified)
+- Site URL = `https://hsnq2022022-cyber.github.io/mahalli/`
+- Redirect URLs must include exactly that URL. The page builds its e-mail confirmation and password-reset redirects from
+  `location.origin + location.pathname`, so a Redirect URL list that only has the old `/walla-qr/` path breaks merchant
+  confirmation and reset e-mails. Remove the old entry only after confirming nobody uses it.
+- Ask whether any QR code, flyer or link was distributed with `/walla-qr/`: GitHub does not redirect old Pages paths after a rename.
+
+### 6. Telegram and the external heartbeat
+- Setup steps are in "F-07: alerts" above. No bot, secret or monitor exists yet.
+- **Warning: `backup.stale` was reported open by the earlier audit** (backups are deliberately deferred, so no verified backup is recorded; current state unverified).
+  The moment a webhook is configured, this alert is delivered and then repeated every 6 hours, and `backup.failed` / `backup.integrity`
+  rules behave the same. Decide before enabling Telegram: accept the repeating message, or silence delivery with
+  `update ops_settings set value='false' where key='alerts_enabled';` (that silences **every** alert, not only the backup one).
+  There is no per-alert mute in the current code.
+- First delivery test: after setting the secrets, run `select public.ops_check();` and read
+  `select key, delivery_state, notify_attempts, last_delivery_error from ops_alerts;` (`ok` = a 2xx was seen; the first real message is sent then).
+- External monitor: one heartbeat monitor (expected every 10 minutes, grace about 25) fed by `mahalli_heartbeat_url`, and one HTTP monitor for the site URL;
+  route them to a channel other than the alert bot.
+
+### 7. Known risks of Task A (read before applying)
+- **Lockout abuse:** anyone who knows a customer's phone number can lock that customer's login for 15 minutes with 10 wrong
+  attempts (and re-lock it). Counting is per customer, so this is possible from many IPs; one IP can lock about 3 customers per 15
+  minutes. Remedy for a customer: the shop's "reset password" button (clears the lock) or waiting.
+- **Shared-IP allowance:** the `login_fail` allowance is 30 failures per IP per 15 minutes. Customers behind a shared mobile-carrier
+  address share it; once it is exhausted every login/join from that IP gets `rate_limited` for the rest of the 15-minute window,
+  including correct passwords and new sign-ups. The signup limiter (30/hour per IP) is unchanged.
+- **Old `login` limiter removed:** successful logins and attempts answered `locked` have no total per-IP cap; the cost is bounded by
+  the failure limit and by the per-IP row lock (about 10-15 logins/second per IP). A separate loose total-attempt limit was
+  considered and deliberately **not** added; decide separately.
+- The IP is read from `cf-connecting-ip` (falling back to the last `X-Forwarded-For` entry, unchanged from before). Without a trusted
+  address the IP limits do not apply; the per-customer lock still does.
+- Behaviour change: the old policy locked after 5 failures with no window; the new one locks after 10 within 15 minutes.
+  The tenth wrong attempt still answers `wrong_password`; the lock shows from the next attempt.
+
+### 8. Recommended safe order (each step needs the owner's explicit approval)
+1. Section 2 read-only checks; fix `SITE_ORIGIN` and the Auth URLs (sections 4 and 5).
+2. Run the rollback test once more on the exact commit (`bash supabase/tests/migration_rollback.sh`) and keep the two `.down.sql` files at hand.
+3. Decide the `backup.stale` question (section 6), then apply **B**, set the Vault secrets, run `ops_check()` once and confirm `delivery_state='ok'`.
+4. Create the external monitors and confirm the heartbeat and site checks go green.
+5. Apply **A** in a quiet period; test with a throw-away customer: a wrong password, ten wrong passwords (lock), a correct login; watch `ops_alerts` and the lock counts for a few days.
+6. Update `docs/STATUS.md` with what was applied and when.
