@@ -6,7 +6,7 @@ Digital loyalty cards (stamps or points) for local shops. The customer needs **n
 
 ## What is deployed
 - **`site/`** — the product. Static single-page app (vanilla JS, no build step), published by GitHub Pages from **`main` only**, by the `deploy` job of `.github/workflows/ci.yml`, which runs only after the browser, PostgreSQL and Deno jobs all pass. The artifact excludes `tests/`, `tools/`, `eslint.config.mjs` and READMEs (`.github/scripts/prepare-pages.sh`). CI runs on every branch push; it never retries a failing test.
-- **Production vs repository:** several migrations and the repo's `wallet` `index.ts` are NOT deployed (production runs a hybrid `wallet` v12; migration `150000` is applied, `100000`–`140000` and `160000` are not). See "الإنتاج مقابل المستودع" in `docs/STATUS.md` before deploying anything.
+- **Production vs repository:** as of 3 Dec 2026 all migrations in `supabase/migrations/` are applied to production (plus a corrective `fix_campaigns_guard_invoker` that exists only in production history; the repo file is already correct), Edge Functions `wallet` v13 and `join` v1 are deployed from the repo, and `main` is the production branch. Backups remain deferred and inactive; the `join` CAPTCHA is not enabled (no `TURNSTILE_SECRET_KEY`, page does not call `join`). Details: "الإنتاج مقابل المستودع" in `docs/STATUS.md`.
 - **Supabase** (project `kaenadpxynaovsibnjfg`): Postgres with RLS, Auth (merchants, email + password), Storage bucket `logos`, Edge Function `wallet` (`supabase/functions/wallet/index.ts`). Schema lives in `supabase/migrations/` (apply in filename order).
 - `lib/`, `android/`, `ios/`, `web/`, `test/` — an **older Flutter customer app, not used** by the product. Do not extend it unless asked.
 
