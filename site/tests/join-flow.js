@@ -9,7 +9,7 @@ const {chromium}=require('playwright'); const path=require('path'); const http=r
 const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','access-control-expose-headers':'*'};
 const J=(o,s=200)=>({status:s,headers:{...CORS,'content-type':'application/json'},body:JSON.stringify(o)});
 const PUB={name:'Milano Coffee',slug:'milano',country:'IQ',currency:'IQD',default_lang:'ar',langs:['ar','en'],
-  program:{type:'stamps',required:8,reward_type:'free_item',reward_value:'',reward_name:''},
+  program:{type:'stamps',required:8,reward_type:'free_item',reward_value:'',reward_name:'Free latte'},
   design:{shape:'stamps',bg:'#0F52BA',fg:'#EEF5FB',accent:'#A6C5D7',emoji:'☕',logo_url:null}};
 const SAVE='https://pay.google.com/gp/v/save/abc.def-ghi_jkl';
 const CODE='M-ABCDEF123456';
@@ -171,12 +171,24 @@ const check=(name,ok,extra)=>{ if(ok){ pass++; console.log('ok   ',name); } else
       const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}).catch(()=>null),p.click('#dl')]);
       let info={dl:!!dl};
       if(dl){ const buf=require('fs').readFileSync(await dl.path());
-        info.name=dl.suggestedFilename(); info.png=buf.slice(1,4).toString()==='PNG'; info.size=buf.length;
+        info.name=dl.suggestedFilename(); info.png=buf.slice(1,4).toString()==='PNG'; info.size=buf.length; info.w=buf.readUInt32BE(16); info.h=buf.readUInt32BE(20);
         info.qr=await p.evaluate(async b64=>{ const im=new Image(); im.src='data:image/png;base64,'+b64; await im.decode();
           if(!('BarcodeDetector' in window)) return 'no-detector';
           const r=await new BarcodeDetector({formats:['qr_code']}).detect(im); return r[0]?r[0].rawValue:'none'; },buf.toString('base64')).catch(e=>'err '+e.message); }
       check(tag+'save as image: a PNG of the card is downloaded'+(info.qr==='no-detector'?' (QR decode not available in this browser)':' and its QR reads the card code'),
-        info.dl&&info.png&&info.name==='mahalli-milano.png'&&info.size>20000&&(info.qr===CODE||info.qr==='no-detector'),JSON.stringify(info));
+        info.dl&&info.png&&info.name==='mahalli-milano.png'&&info.size>100000&&info.w===1080&&info.h>1800&&(info.qr===CODE||info.qr==='no-detector'),JSON.stringify(info));
+      await ctx.close(); }
+
+    { // 15. the reward section shows the shop's real reward name and the progress towards it
+      let bal=3; const {p,ctx}=await scenario(lang,{balance:()=>bal});
+      await fillNew(p); await p.click('#jf button[type=submit]'); await onCard(p);
+      const txt=async()=>(await p.textContent('#rwd')).replace(/\s+/g,' ').trim();
+      const want=lang==='ar'?['3 من 8 ختم · باقي 5','4 من 8 ختم · باقي 4']:['3 of 8 stamps · 5 to go','4 of 8 stamps · 4 to go'];
+      const a=await txt(), w1=await p.$eval('#rwd .rb-bar i',i=>i.style.width);
+      bal=4; await p.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+      await p.waitForFunction(w=>document.querySelector('#rwd')?.textContent.replace(/\s+/g,' ').includes(w),want[1],{timeout:5000}).catch(()=>{});
+      const b=await txt(), w2=await p.$eval('#rwd .rb-bar i',i=>i.style.width);
+      check(tag+'reward section: shop reward name and progress, updated with the balance',a.includes('Free latte')&&a.includes(want[0])&&w1==='38%'&&b.includes(want[1])&&w2==='50%',JSON.stringify({a,b,w1,w2}));
       await ctx.close(); }
 
     { // 13. remove the card from this device (after a confirmation)

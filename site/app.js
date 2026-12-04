@@ -1724,29 +1724,161 @@ const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.pla
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const CARD_REFRESH_MS = 30000, CARD_REFRESH_FOR_MS = 600000;   // the open card re-reads its balance every 30 s for 10 minutes, and whenever the page becomes visible again
 let justJoined = '';
-// A PNG of the customer's card (shop, name, balance and the QR the cashier scans). Drawn on a canvas: no network, no inline images.
+// The customer's reward, from the shop's real program settings: name, progress and what is left (the server turns every
+// full set into a ready reward, so the balance is always below the requirement).
+function rewardInfo(p,card,cur){
+  const req=Math.max(1,+p.required||1), have=Math.max(0,Math.min(+card.balance||0,req));
+  return {name:rewardTextFor(p,cur), req, have, left:Math.max(0,req-have), pct:Math.round(have/req*100), points:p.type==='points', ready:+card.rewards||0};
+}
+function rewardBoxHTML(p,card,cur){
+  const r=rewardInfo(p,card,cur);
+  return `<div class="reward-box" id="rwd"><span class="rb-ic">🎁</span><div class="rb-tx"><small>${t('r_join_done.rewardLabel')}</small><b>${esc(r.name)}</b>
+    <span>${t(r.points?'r_join_done.rewardProgressPts':'r_join_done.rewardProgress',{p0:fmt(r.have),p1:fmt(r.req),p2:fmt(r.left)})}</span>
+    <div class="rb-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${r.req}" aria-valuenow="${r.have}"><i style="width:${r.pct}%"></i></div></div></div>`;
+}
+
+/* ---------- the card as an image ----------
+   One PNG of the whole card (logo, shop, customer, stamps, reward, QR), drawn on a canvas at 1080 px wide.
+   Canvas instead of a DOM snapshot: no extra library, no foreignObject (Safari taints the canvas), same result on every browser.
+   The QR is drawn module by module on whole pixels, so it stays sharp. Text uses the site's own font, loaded before drawing. */
+const IMG_FONT='"IBM Plex Sans Arabic", system-ui, sans-serif', IMG_EMOJI='"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const hexRgb=h=>{ const n=parseInt(String(h).slice(1),16); return [n>>16&255,n>>8&255,n&255]; };
+const mixRgb=(a,b,w)=>{ const x=hexRgb(a), y=hexRgb(b); return `rgb(${x.map((v,i)=>Math.round(v*w+y[i]*(1-w))).join(',')})`; };   // w of a, the rest of b
+const rgba=(h,a)=>`rgba(${hexRgb(h).join(',')},${a})`;
+function loadLogo(src){   // a logo that cannot be read without tainting the canvas falls back to the initial
+  return new Promise(res=>{ if(!src) return res(null); const im=new Image(); im.crossOrigin='anonymous';
+    const tm=setTimeout(()=>res(null),5000); im.onload=()=>{ clearTimeout(tm); res(im); }; im.onerror=()=>{ clearTimeout(tm); res(null); }; im.src=src; });
+}
 async function cardImageFile({b,d,p,card}){
-  try{ await document.fonts?.ready; }catch(_){}
-  const W=1080, H=1560, cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
-  const bg=safeColor(d.bg,'#0F52BA'), fg=safeColor(d.fg,'#EEF5FB'), font=getComputedStyle(document.body).fontFamily;
-  const dir=document.documentElement.dir==='rtl'?'rtl':'ltr', isPoints=p.type==='points', req=Math.max(1,+p.required||1);
-  const text=(str,y,size,weight=500,alpha=1,ltr=false)=>{ g.globalAlpha=alpha; g.fillStyle=fg; g.direction=ltr?'ltr':dir; g.textAlign='center';
-    g.font=`${weight} ${size}px ${ltr?'ui-monospace, monospace':font}`; g.fillText(String(str),W/2,y,W-120); g.globalAlpha=1; };
-  const box=(x,y,w,h,r)=>{ g.beginPath(); if(g.roundRect) g.roundRect(x,y,w,h,r); else g.rect(x,y,w,h); g.fill(); };
-  g.fillStyle=bg; g.fillRect(0,0,W,H);
-  text(b.name||'',150,64,800);
-  text(shortName({first:card.first,last:card.last}),222,40,500,.85);
-  text(isPoints?fmt(card.balance):`${fmt(card.balance)}/${fmt(req)}`,390,132,800);
-  text(isPoints?t('passHTML.8'):t('passHTML.9'),455,38,500,.85);
-  const q=qrcode(0,'M'); q.addData(card.code); q.make();
-  const n=q.getModuleCount(), side=680, x0=(W-side)/2, y0=520, cell=Math.floor((side-80)/n), qx=x0+(side-cell*n)/2, qy=y0+(side-cell*n)/2;
-  g.fillStyle='#ffffff'; box(x0,y0,side,side,36);
-  g.fillStyle='#000000'; for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(q.isDark(r,c)) g.fillRect(qx+c*cell,qy+r*cell,cell,cell);
-  text(card.code,y0+side+72,40,600,.9,true);
-  text(t('r_join_done.qrHint'),y0+side+150,38,600);
-  text(t('r_join_done.imgAsOf',{p0:new Date().toLocaleDateString(LANG==='ar'?'ar-IQ':'en-GB')}),H-120,30,400,.7);
-  text('MAHLI · محلي',H-62,30,700,.7);
-  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+  const bg=safeColor(d.bg,'#0F52BA'), fg=safeColor(d.fg,'#EEF5FB'), ac=safeColor(d.accent,'#A6C5D7');
+  const rtl=document.documentElement.dir==='rtl', r=rewardInfo(p,card,b.currency), shape=d.shape||'stamps';
+  const custName=shortName({first:card.first,last:card.last}), shop=b.name||t('passHTML.5');
+  const isStamps=!r.points&&shape!=='number'&&shape!=='progress'&&shape!=='balance';
+  const sample=`${shop}${custName}${r.name}${t('r_join_done.rewardLabel')}${t('r_join_done.qrHint')}0123456789/ ·`;
+  try{ await Promise.all(['400','500','600','700'].map(w=>document.fonts.load(`${w} 40px "IBM Plex Sans Arabic"`,sample))); await document.fonts.ready; }catch(_){}
+  const logoSrc=d.logo&&(/^data:image\/(png|jpeg|webp);base64,/.test(d.logo)?d.logo:safeLogo(d.logo));
+  const logo=await loadLogo(logoSrc);
+
+  // ---- layout (px at 1080 wide) ----
+  const W=1080, M=48, CX=M, CW=W-2*M, P=56, IW=CW-2*P;
+  const n=Math.min(r.req,20), cols=r.req<=4?r.req:r.req<=8?4:5, rows=Math.ceil(n/cols), gap=30;
+  const dia=Math.min(150,Math.floor((IW-gap*(cols-1))/cols));
+  let y=M+P; const L={};
+  L.top=y; y+=124+44;                                   // logo row
+  L.body=y; y+=isStamps?rows*dia+(rows-1)*gap:190;      // stamps grid, or big number + bar
+  y+=44; L.meta=y; y+=108;                              // dashed line + next reward / customer
+  L.rwd=y; y+=(r.ready?270:220)+40;                     // reward panel
+  const qrSide=600; L.qr=y; y+=qrSide+86+36;            // QR panel with the code under it
+  L.hint=y; y+=40+P;                                    // hint, end of card
+  const CH=y-M; L.foot=y+34; const H=y+150;
+
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+  const font=(w,s)=>`${w} ${s}px ${IMG_FONT}`;
+  const rr=(x,yy,w,h,rad)=>{ g.beginPath(); if(g.roundRect) g.roundRect(x,yy,w,h,rad); else g.rect(x,yy,w,h); };
+  const fit=(str,max)=>{ str=String(str); if(g.measureText(str).width<=max) return str; while(str.length>1&&g.measureText(str+'…').width>max) str=str.slice(0,-1); return str+'…'; };
+  // start = the reading side (right in Arabic), end = the other side
+  const sx=(x,w=0)=>rtl?CX+CW-(x-CX)-w:x;
+  const text=(str,x,yy,{w=500,s=36,color=fg,alpha=1,align='start',max=IW,dir=rtl?'rtl':'ltr',shrink=false}={})=>{
+    g.save(); g.font=font(w,s); if(shrink) while(s>20&&g.measureText(String(str)).width>max){ s-=2; g.font=font(w,s); }   /* numbers get smaller, never cut */ g.fillStyle=color; g.globalAlpha=alpha; g.direction=dir; g.textBaseline='alphabetic';
+    g.textAlign=align==='center'?'center':((align==='start')!==rtl?'left':'right'); g.fillText(fit(str,max),x,yy); g.restore(); };
+  const startX=rtl?CX+CW-P:CX+P, endX=rtl?CX+P:CX+CW-P;
+  const emoji=(e,x,yy,s,alpha=1)=>{ g.save(); g.globalAlpha=alpha; g.fillStyle='#000000'; g.font=`${s}px ${IMG_EMOJI}`; g.textAlign='center'; g.textBaseline='middle'; g.direction='ltr'; g.fillText(e,x,yy); g.restore(); };
+  const tick=(x,yy,s)=>{ g.save(); g.strokeStyle=bg; g.lineWidth=s*.16; g.lineCap='round'; g.lineJoin='round'; g.beginPath(); g.moveTo(x-s*.26,yy); g.lineTo(x-s*.06,yy+s*.2); g.lineTo(x+s*.28,yy-s*.2); g.stroke(); g.restore(); };
+  const bar=(x,yy,w,h,pct,track,fill)=>{ g.fillStyle=track; rr(x,yy,w,h,h/2); g.fill(); if(pct>0){ g.fillStyle=fill; const fw=Math.max(h,w*pct/100); rr(rtl?x+w-fw:x,yy,fw,h,h/2); g.fill(); } };
+
+  // ---- page and card ----
+  const page=g.createLinearGradient(0,0,0,H); page.addColorStop(0,mixRgb(bg,'#000000',.72)); page.addColorStop(1,mixRgb(bg,'#000000',.52)); g.fillStyle=page; g.fillRect(0,0,W,H);
+  g.save(); g.shadowColor='rgba(0,0,0,.45)'; g.shadowBlur=60; g.shadowOffsetY=26; g.fillStyle=bg; rr(CX,M,CW,CH,66); g.fill(); g.restore();
+  g.save(); rr(CX,M,CW,CH,66); g.clip();
+  const lg=g.createLinearGradient(CX,M,CX+CW*.55,M+CH); lg.addColorStop(0,mixRgb(bg,'#ffffff',.86)); lg.addColorStop(.45,bg); lg.addColorStop(1,mixRgb(bg,'#000000',.82)); g.fillStyle=lg; g.fillRect(CX,M,CW,CH);
+  g.strokeStyle=rgba(fg,.035); g.lineWidth=4; for(let k=-CH;k<CW;k+=27){ g.beginPath(); g.moveTo(CX+k,M); g.lineTo(CX+k+CH,M+CH); g.stroke(); }
+  const hl=g.createRadialGradient(CX+CW,M,0,CX+CW,M,CW*.9); hl.addColorStop(0,'rgba(255,255,255,.16)'); hl.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=hl; g.fillRect(CX,M,CW,CH);
+  g.restore();
+  g.strokeStyle=rgba(fg,.12); g.lineWidth=3; rr(CX+1.5,M+1.5,CW-3,CH-3,65); g.stroke();
+
+  // ---- top row: logo, shop name, count ----
+  const lx=sx(CX+P,124), ly=L.top;
+  g.save(); g.fillStyle=ac; rr(lx,ly,124,124,34); g.fill(); g.clip();
+  if(logo){ const sc=Math.max(124/logo.width,124/logo.height), w=logo.width*sc, h=logo.height*sc; g.drawImage(logo,lx+(124-w)/2,ly+(124-h)/2,w,h); }
+  else text(shop.trim()[0]||'M',lx+62,ly+82,{w:700,s:58,color:bg,align:'center',max:110});
+  g.restore();
+  const nameX=rtl?lx-30:lx+124+30, countW=260;
+  text(shop,nameX,ly+56,{w:700,s:44,max:IW-124-30-countW-20});
+  text(r.points?t('passHTML.6'):t('passHTML.7'),nameX,ly+104,{w:500,s:30,alpha:.72,max:IW-124-30-countW-20});
+  text(r.points?t('passHTML.8'):t('passHTML.9'),endX,ly+38,{w:500,s:28,alpha:.72,align:'end',max:countW});
+  text(`${fmt(r.have)}/${fmt(r.req)}`,endX,ly+104,{w:700,s:62,align:'end',max:countW,dir:'ltr',shrink:true});
+
+  // ---- body ----
+  if(isStamps){
+    const rowW=cols*dia+(cols-1)*gap, x0=CX+(CW-rowW)/2;
+    for(let i=0;i<n;i++){
+      const row=Math.floor(i/cols), col=i%cols, cx=(rtl?x0+rowW-dia/2-col*(dia+gap):x0+dia/2+col*(dia+gap)), cy=L.body+dia/2+row*(dia+gap);
+      const f=i<r.have, last=i===n-1, rad=dia/2, rot=((((i*37+11)%15)-7)*Math.PI/180);
+      g.save(); g.translate(cx,cy);
+      if(f){
+        g.rotate(rot);
+        g.save(); g.shadowColor='rgba(0,0,0,.4)'; g.shadowBlur=18; g.shadowOffsetY=8;
+        const sg=g.createRadialGradient(-rad*.32,-rad*.44,0,0,0,rad);
+        if(last){ sg.addColorStop(0,'#fff6d6'); sg.addColorStop(.55,'#f5c451'); sg.addColorStop(1,'#c98a12'); }
+        else{ sg.addColorStop(0,mixRgb(ac,'#ffffff',.65)); sg.addColorStop(.52,ac); sg.addColorStop(1,mixRgb(ac,'#000000',.78)); }
+        g.fillStyle=sg; g.beginPath(); g.arc(0,0,rad,0,Math.PI*2); g.fill(); g.restore();
+        g.setLineDash([9,7]); g.lineWidth=4; g.strokeStyle=last?'rgba(120,70,0,.45)':rgba(bg,.42); g.beginPath(); g.arc(0,0,rad*.78,0,Math.PI*2); g.stroke(); g.setLineDash([]);
+        emoji(last?'🎁':(d.emoji||'☕'),0,4,dia*.36);
+        g.rotate(-rot);
+        const bx=(rtl?-1:1)*rad*.74, by=-rad*.74, br=dia*.15;   // the tick badge, at the top end corner
+        g.save(); g.shadowColor='rgba(0,0,0,.35)'; g.shadowBlur=8; g.fillStyle=fg; g.beginPath(); g.arc(bx,by,br,0,Math.PI*2); g.fill(); g.restore();
+        tick(bx,by,br*1.6);
+      }else if(last){
+        g.fillStyle=rgba(ac,.16); g.beginPath(); g.arc(0,0,rad,0,Math.PI*2); g.fill();
+        g.save(); g.shadowColor=ac; g.shadowBlur=26; g.lineWidth=6; g.strokeStyle=ac; g.beginPath(); g.arc(0,0,rad-3,0,Math.PI*2); g.stroke(); g.restore();
+        emoji('🎁',0,4,dia*.38);
+      }else{
+        g.fillStyle='rgba(0,0,0,.18)'; g.beginPath(); g.arc(0,0,rad,0,Math.PI*2); g.fill();
+        g.strokeStyle='rgba(0,0,0,.18)'; g.lineWidth=4; g.beginPath(); g.arc(0,1,rad-2,Math.PI*1.1,Math.PI*1.9); g.stroke();
+        emoji(d.emoji||'☕',0,4,dia*.32,.26);
+      }
+      g.restore();
+    }
+  }else{
+    text(fmt(r.have),startX,L.body+120,{w:700,s:140,dir:'ltr',max:IW*.55,shrink:true});
+    text(r.points?t('passHTML.3'):`${t('passHTML.4')} ${fmt(r.req)}`,endX,L.body+112,{w:500,s:32,alpha:.75,align:'end',max:IW*.4});
+    bar(CX+P,L.body+156,IW,26,r.pct,rgba(fg,.18),ac);
+  }
+
+  // ---- dashed line, next reward / customer ----
+  g.save(); g.setLineDash([14,10]); g.lineWidth=4; g.strokeStyle=rgba(fg,.26); g.beginPath(); g.moveTo(CX+P-8,L.meta); g.lineTo(CX+CW-P+8,L.meta); g.stroke(); g.restore();
+  text(t('passHTML.12'),startX,L.meta+46,{w:500,s:28,alpha:.72,max:IW/2-20});
+  text(`${fmt(r.left)} ${t('passHTML.10')}`,startX,L.meta+92,{w:700,s:38,max:IW/2-20,shrink:true});
+  text(t('passHTML.13'),endX,L.meta+46,{w:500,s:28,alpha:.72,align:'end',max:IW/2-20});
+  text(custName,endX,L.meta+92,{w:700,s:38,align:'end',max:IW/2-20});
+
+  // ---- reward panel ----
+  const rh=r.ready?270:220;
+  g.fillStyle=rgba(fg,.1); rr(CX+P,L.rwd,IW,rh,36); g.fill(); g.strokeStyle=rgba(fg,.14); g.lineWidth=3; rr(CX+P,L.rwd,IW,rh,36); g.stroke();
+  const icx=rtl?CX+CW-P-36-54:CX+P+36+54;
+  g.fillStyle=rgba(ac,.28); g.beginPath(); g.arc(icx,L.rwd+90,54,0,Math.PI*2); g.fill(); emoji('🎁',icx,L.rwd+94,54);
+  const tx=rtl?icx-54-30:icx+54+30, tw=IW-36-108-30-36;
+  text(t('r_join_done.rewardLabel'),tx,L.rwd+58,{w:500,s:28,alpha:.75,max:tw});
+  text(r.name,tx,L.rwd+108,{w:700,s:44,max:tw});
+  text(t(r.points?'r_join_done.rewardProgressPts':'r_join_done.rewardProgress',{p0:fmt(r.have),p1:fmt(r.req),p2:fmt(r.left)}),tx,L.rwd+156,{w:500,s:30,alpha:.85,max:tw});
+  bar(rtl?tx-tw:tx,L.rwd+178,tw,16,r.pct,rgba(fg,.2),ac);
+  if(r.ready){ const pill=t('r_join_done.5',{p0:fmt(r.ready)}); g.font=font(700,30); const pw=Math.min(IW-72,g.measureText(pill).width+56);
+    const pg=g.createLinearGradient(0,L.rwd+212,0,L.rwd+256); pg.addColorStop(0,'#ffe08a'); pg.addColorStop(1,'#f5c451'); g.fillStyle=pg; rr(rtl?tx-pw:tx,L.rwd+208,pw,48,24); g.fill();
+    text(pill,rtl?tx-28:tx+28,L.rwd+243,{w:700,s:30,color:'#4a2a00',max:pw-56}); }
+
+  // ---- QR (the existing card code, nothing new) ----
+  const qx=CX+(CW-qrSide)/2;
+  g.fillStyle='#ffffff'; rr(qx,L.qr,qrSide,qrSide+86,40); g.fill();
+  const q=qrcode(0,'M'); q.addData(card.code); q.make(); const nm=q.getModuleCount(), cell=Math.floor((qrSide-72)/nm), qs=cell*nm, ox=Math.round(qx+(qrSide-qs)/2), oy=Math.round(L.qr+(qrSide-qs)/2);
+  g.fillStyle='#000000'; for(let rI=0;rI<nm;rI++) for(let cI=0;cI<nm;cI++) if(q.isDark(rI,cI)) g.fillRect(ox+cI*cell,oy+rI*cell,cell,cell);
+  g.save(); g.font='600 32px ui-monospace, Menlo, monospace'; g.fillStyle='#0b1b3a'; g.textAlign='center'; g.direction='ltr'; g.fillText(card.code,CX+CW/2,L.qr+qrSide+44); g.restore();
+  text(t('r_join_done.qrHint'),CX+CW/2,L.hint+12,{w:600,s:36,align:'center'});
+
+  // ---- under the card ----
+  text(t('r_join_done.imgAsOf',{p0:new Date().toLocaleDateString(LANG==='ar'?'ar-IQ':'en-GB')}),W/2,L.foot+30,{w:400,s:28,alpha:.7,align:'center',max:W-2*M});
+  text('MAHLI · محلي',W/2,L.foot+80,{w:700,s:30,alpha:.75,align:'center',max:W-2*M});
+
+  const blob=await new Promise(res=>cv.toBlob(res,'image/png'));
   if(!blob) throw new Error('failed');
   return new File([blob],`mahalli-${String(b.slug||'card').replace(/[^\w-]/g,'')}.png`,{type:'image/png'});
 }
@@ -1841,6 +1973,7 @@ route('join/done',(q,slug)=>{ let timer=0, onVis=null; return {html:loadingView(
     document.title=`${t('r_join_done.4')} ${b.name}`;
     // the QR holds the card code, as on the Google Wallet pass: the cashier scans it and adds the stamp (or finds the customer by phone)
     const cardHTML=(pop=-1)=>`${passHTML({d,p,b,name:shortName({first:card.first,last:card.last}),count:card.balance,code:card.code,qr:true,popIndex:pop})}
+      ${rewardBoxHTML(p,card,b.currency)}
       ${card.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${t('r_join_done.5',{p0:fmt(card.rewards)})}</b><span>${esc(rewardTextFor(p,b.currency))} — ${t('r_join_done.6')}</span></div></div>`:''}`;
     root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
         <div class="join-lang join-lang-flow">${offered.length>1?langSwitchHTML():''}</div>

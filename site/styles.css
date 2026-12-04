@@ -232,6 +232,15 @@ button.li:hover,a.li:hover{background:var(--glass)}
 .promo b{display:block;font-size:15px}
 .promo span{font-size:12.5px;opacity:.75}
 .promo .btn{background:var(--sapphire);color:var(--ice-hi);flex:none}
+/* the customer's reward on the card page */
+.reward-box{display:flex;gap:12px;align-items:center;background:var(--ice-hi);color:var(--ink);border-radius:var(--r-lg);padding:14px 16px}
+.reward-box .rb-ic{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:26px;background:color-mix(in srgb,var(--sapphire) 12%,transparent)}
+.reward-box .rb-tx{flex:1;min-width:0}
+.reward-box small{display:block;font-size:12px;opacity:.7}
+.reward-box b{display:block;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.reward-box .rb-tx>span{display:block;font-size:12.5px;opacity:.8;margin-top:2px}
+.reward-box .rb-bar{height:8px;border-radius:999px;background:color-mix(in srgb,var(--sapphire) 14%,transparent);overflow:hidden;margin-top:8px}
+.reward-box .rb-bar i{display:block;height:100%;background:var(--sapphire);border-radius:inherit}
 .promo .a2hs-ic{flex:none;opacity:1;width:44px;height:44px;border-radius:12px;background:var(--sapphire);color:var(--ice-hi);display:grid;place-items:center}
 .promo .a2hs-ic svg{width:22px;height:22px}
 
