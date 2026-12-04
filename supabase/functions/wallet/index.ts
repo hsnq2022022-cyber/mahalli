@@ -10,6 +10,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { AuthError, syncPendingCards } from './wallet_sync.ts';
 import { runCampaigns, runStatus } from './campaigns.ts';
+import { buildClass, ClassSyncError, ensureClass as ensureClassAt, type Fetcher } from './class_sync.ts';
 import { buildObject as buildPass, classIdOf, messageRequest, objectIdOf, shouldNotify } from './pass.ts';
 
 const CORS = {
@@ -96,22 +97,10 @@ async function loadBusinessBundle(businessId: string) {
   return { biz: b.data, program: p.data, design: d.data, branches: br.data ?? [] };
 }
 
-async function ensureClass(sa: any, bundle: any, patch: boolean) {
-  const { biz, design } = bundle;
-  const logo = design.logo_url || `${SITE}/icon-512.png`;
-  const cls: any = {
-    id: classId(biz), issuerName: biz.name, programName: biz.name,
-    programLogo: { sourceUri: { uri: logo }, contentDescription: { defaultValue: { language: 'ar', value: biz.name } } },
-    hexBackgroundColor: design.bg, countryCode: biz.country,
-  };
-  const r = await gfetch(sa, 'POST', 'loyaltyClass', { ...cls, reviewStatus: 'UNDER_REVIEW' });
-  if (r.status === 409) {
-    if (patch) {   // only an authenticated owner action may rewrite an existing class
-      const u = await gfetch(sa, 'PATCH', `loyaltyClass/${cls.id}`, cls);
-      if (!u.ok) throw new Error('class update: ' + (await u.text()));
-    }
-  } else if (!r.ok) throw new Error('class create: ' + (await r.text()));
-}
+// class create/update lives in class_sync.ts (reviewStatus handling, tested without Google)
+const classFetcher = (sa: any): Fetcher => (method, path, body) => gfetch(sa, method, path, body);
+const ensureClass = (sa: any, bundle: any, patch: boolean) =>
+  ensureClassAt(classFetcher(sa), buildClass(classId(bundle.biz), bundle.biz, bundle.design, SITE), patch);
 
 // soonest expiry of the customer's active rewards (null when none expire)
 async function rewardExpiry(customerId: string): Promise<string | null> {
@@ -267,8 +256,14 @@ Deno.serve(async (req) => {
       const bid = String(body.business_id || '');
       const { data: own } = await user.rpc('is_owner', { b: bid });
       if (!own) return json({ error: 'forbidden' }, 403);
-      await ensureClass(sa, await loadBusinessBundle(bid), true);
-      return json({ status: 'synced' });
+      try {
+        const result = await ensureClass(sa, await loadBusinessBundle(bid), true);
+        return json({ status: 'synced', result });
+      } catch (e) {
+        if (!(e instanceof ClassSyncError)) throw e;
+        console.error(e.message);   // Google's status and short message only
+        return json({ error: 'google', status: e.status }, 502);
+      }
     }
 
     if (body.action === 'message') {
