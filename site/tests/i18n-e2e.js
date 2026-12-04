@@ -111,7 +111,12 @@ async function run(lang) {
   await step('add-customer-sheet', async () => { await page.click('#addBtn'); await page.waitForSelector('#cf'); });
   await step('add-customer-invalid-toast', async () => { await page.fill('[name=first]', 'A'); await page.fill('[name=phone]', '12'); await page.click('#save'); });
   await closeSheet();
-  await step('customer-sheet', async () => { await page.click('#list .li >> nth=0'); await page.waitForSelector('.sheet'); });
+  await step('customer-sheet', async () => { await page.click('#list .li >> nth=0'); await page.waitForSelector('.sheet');
+    // only "Send card" and "Serve customer" remain; both fit on one row with nothing clipped at this width
+    const f = await page.evaluate(() => { const ft = document.querySelector('.sheet .sheet-f'); const bs = [...ft.querySelectorAll('.btn')];
+      return { ids: bs.map(b => b.id).join(','), row: ft.scrollWidth <= ft.clientWidth + 1, clipped: bs.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id),
+        oneLine: new Set(bs.map(b => Math.round(b.getBoundingClientRect().top))).size === 1 }; });
+    ok(f.ids === 'stamp,send' && f.row && f.clipped.length === 0 && f.oneLine, `[${lang}] customer-sheet actions ${JSON.stringify(f)}`); });
   await step('serve-customer-sheet', async () => { await page.click('#stamp'); await page.waitForSelector('#go'); });
   await step('serve-customer-confirm', async () => { await page.click('#go'); });
   await closeSheet();

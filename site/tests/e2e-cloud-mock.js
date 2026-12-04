@@ -286,12 +286,12 @@ const rpc={
     await p.evaluate(()=>localStorage.clear());
     await p.goto(base+'#/join/other-shop/done?m='+db.customers[0].code); await p.waitForSelector('text=does not belong to this shop');
     const stored=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('mahalli:m:other')).length); if(stored) throw new Error('foreign code was stored'); });
-  await step('customer edit, export CSV, delete',async()=>{ await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
+  await step('customer export CSV; details sheet has no edit / delete / reset-password buttons',async()=>{ await p.goto(base+'#/app/customers'); await p.waitForSelector('#list .li');
     const [dl]=await Promise.all([p.waitForEvent('download'),p.click('#expBtn')]); const fs=require('fs'); const csv=fs.readFileSync(await dl.path(),'utf8'); if(!/first_name/.test(csv)||!/Sara/.test(csv)) throw new Error('csv content: '+csv.slice(0,120));
-    await p.click('#list .li >> nth=0'); await p.click('#edt'); await p.fill('#ef [name=first]','Zainab'); await p.click('#ef button[type=submit]'); await p.waitForSelector('text=Zainab');
-    if(!db.customers.some(c=>c.first_name==='Zainab')) throw new Error('edit not sent');
-    const n=db.customers.length; await p.click('#list .li >> nth=0'); await p.click('#del'); await p.click('#yes'); await p.waitForTimeout(500);
-    if(db.customers.length!==n-1) throw new Error('delete not sent'); });
+    // owner + cloud: before Dec 2026 this sheet also showed #edt, #pw and #del
+    await p.click('#list .li >> nth=0'); await p.waitForSelector('.sheet #stamp');
+    const ids=await p.$$eval('.sheet .sheet-f .btn',bs=>bs.map(b=>b.id).join(',')); if(ids!=='stamp,send') throw new Error('sheet actions: '+ids);
+    await p.keyboard.press('Escape'); });
   await step('plan: pending shop sees WhatsApp trial request, admin activates it',async()=>{
     db.businesses[0].plan_status='pending'; db.businesses[0].plan_until=null;
     await p.goto(base+'#/app/subscription'); await p.waitForSelector('a[href^="https://wa.me/964783759775?"]');

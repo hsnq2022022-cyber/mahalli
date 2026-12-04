@@ -429,7 +429,7 @@ async function loadCloud(user){
 /* ---------- Google Wallet bridge (Edge Function "wallet") ---------- */
 // Customer-page requests must always end: after this long the promise rejects (the request itself may still finish on the
 // server, which is safe: sign-up/login are idempotent per phone number and save-link only reads).
-const REQUEST_TIMEOUT_MS = 20000, WALLET_TIMEOUT_MS = 20000, WALLET_REDIRECT_FALLBACK_MS = 12000;
+const REQUEST_TIMEOUT_MS = 20000, WALLET_TIMEOUT_MS = 20000;
 const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
   const h = setTimeout(() => reject(new Error('request_timeout')), ms);
   Promise.resolve(promise).then(v => { clearTimeout(h); resolve(v); }, e => { clearTimeout(h); reject(e); });
@@ -478,6 +478,7 @@ async function fetchCard(code){
   if(!SB) return null;
   const {data,error}=await SB.rpc('member_card',{p_code:code}); if(error) throw error;
   if(!data) return null;
+  if(data.error) throw new Error(data.error);   // e.g. rate_limited: the card exists, it just could not be read now
   return {first:data.first,last:data.last,code:data.code,balance:data.balance,rewards:data.rewards,pub:pubFromRpc(data.business)};
 }
 
@@ -664,6 +665,7 @@ function route(path,fn){ routes[path]=fn; }
 
 /* ---------- Landing ---------- */
 route('',()=>{
+  if(isStandalone()&&!S.user){ const last=localStorage.getItem(LAST_CARD_KEY); if(last&&localStorage.getItem(memberKey(last))) return redirect(`#/join/${last}/done`); }   // opened from the home screen
   const demoMode = {v:'stamps'};
   const html = `<div class="view">
     <header class="topbar">${brandHTML()}<span style="flex:1"></span>${langSwitchHTML()}
@@ -1024,11 +1026,12 @@ function customerSheet(c,after){
       <div class="li"><span class="ic">${icon('phone')}</span><span class="tx"><b class="ltr align-s">${country(c.cc).dial} ${esc(c.phone)}</b><span>${t('customerSheet.10')} ${relTime(c.joined)} · ${c.source==='qr'?t('customerSheet.5'):t('customerSheet.6')}</span></span></div>
       ${hist.map(e=>`<div class="li"><span class="ic">${icon(e.kind==='redeem'?'gift':e.kind==='join'?'userplus':'sparkle')}</span><span class="tx"><b>${label[e.kind]}${e.kind==='earn'&&e.amount>1?' '+fmt(e.amount):''}</b><span>${relTime(e.at)}</span></span></div>`).join('')}
     </div>`,
-    `<button class="btn btn-ghost" id="edt">${icon('edit')} ${t('customerSheet.edit')}</button>${isCloud()?`<button class="btn btn-ghost" id="pw">${icon('shield')} ${t('customerSheet.pw')}</button>`:''}${isOwner()?`<button class="btn btn-ghost" id="del">${icon('trash')} ${t('customerSheet.del')}</button>`:''}<button class="btn btn-ghost" id="send">${icon('send')} ${t('customerSheet.11')}</button><button class="btn btn-primary" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button>`,
-    sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after);
-      $('#edt',sh).onclick=()=>editCustomerSheet(c,after); if($('#del',sh)) $('#del',sh).onclick=()=>deleteCustomerSheet(c,after);
-      if($('#pw',sh)) $('#pw',sh).onclick=()=>resetPasswordSheet(c); });
+    `<button class="btn btn-primary cs-act" id="stamp">${icon('scan')} ${t('customerSheet.12')}</button><button class="btn btn-ghost cs-act" id="send">${icon('send')} ${t('customerSheet.11')}</button>`,
+    sh=>{ $('#send',sh).onclick=()=>sendCardSheet(c); $('#stamp',sh).onclick=()=>serveCustomer(c,after); });
 }
+// editCustomerSheet / resetPasswordSheet / deleteCustomerSheet are kept (and their RPCs unchanged) but have no button
+// in the customer details sheet any more (owner decision, Dec 2026).
+/* eslint-disable no-unused-vars */
 function editCustomerSheet(c,after){
   openSheet(t('customerSheet.edit'),`<form id="ef" class="stack"><div class="grid-2">
       <div class="field"><label>${t('r_join.17')}</label><input class="input" name="first" required maxlength="30" value="${esc(c.first)}"></div>
@@ -1061,6 +1064,7 @@ function deleteCustomerSheet(c,after){
       closeSheet(); toast(t('customerSheet.deleted')); if(after) after();
     }catch(err){ toast(errMsg(err)); } }; });
 }
+/* eslint-enable no-unused-vars */
 function exportCustomersCSV(){
   const cell=v=>{ let x=String(v??''); if(/^[=+\-@\t\r]/.test(x)) x="'"+x; return '"'+x.replace(/"/g,'""')+'"'; };   // quotes + spreadsheet-formula guard
   const rows=[['first_name','last_name','phone','country','balance','rewards','redeemed','joined','last_visit']].concat(S.customers.map(c=>[c.first,c.last,(country(c.cc).dial||'')+c.phone,c.cc,c.balance,c.rewards,c.redeemed,new Date(c.joined).toISOString(),c.lastVisit?new Date(c.lastVisit).toISOString():'']));
@@ -1715,10 +1719,49 @@ const loadingView = () => `<div class="view"><div class="body" style="justify-co
 const unavailableView = (msg,href='#/',label=t('unavailableView.1')) => // href null: no button (customer pages)
   `<div class="view"><div class="body" style="justify-content:center"><div class="empty"><div class="ic">${icon('store')}</div><b>${msg}</b><span>${t('unavailableView.2')}</span>${href===null?'':`<a class="btn btn-primary btn-sm" href="${href}">${label}</a>`}</div></div></div>`;
 const memberKey = slug => 'mahalli:m:'+slug;
+const LAST_CARD_KEY = 'mahalli:m:#last';   // slug of the card opened last on this device ('#' never occurs in a slug); cleared with the other mahalli:m: keys
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const CARD_REFRESH_MS = 30000, CARD_REFRESH_FOR_MS = 600000;   // the open card re-reads its balance every 30 s for 10 minutes, and whenever the page becomes visible again
+let justJoined = '';
+// A PNG of the customer's card (shop, name, balance and the QR the cashier scans). Drawn on a canvas: no network, no inline images.
+async function cardImageFile({b,d,p,card}){
+  try{ await document.fonts?.ready; }catch(_){}
+  const W=1080, H=1560, cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+  const bg=safeColor(d.bg,'#0F52BA'), fg=safeColor(d.fg,'#EEF5FB'), font=getComputedStyle(document.body).fontFamily;
+  const dir=document.documentElement.dir==='rtl'?'rtl':'ltr', isPoints=p.type==='points', req=Math.max(1,+p.required||1);
+  const text=(str,y,size,weight=500,alpha=1,ltr=false)=>{ g.globalAlpha=alpha; g.fillStyle=fg; g.direction=ltr?'ltr':dir; g.textAlign='center';
+    g.font=`${weight} ${size}px ${ltr?'ui-monospace, monospace':font}`; g.fillText(String(str),W/2,y,W-120); g.globalAlpha=1; };
+  const box=(x,y,w,h,r)=>{ g.beginPath(); if(g.roundRect) g.roundRect(x,y,w,h,r); else g.rect(x,y,w,h); g.fill(); };
+  g.fillStyle=bg; g.fillRect(0,0,W,H);
+  text(b.name||'',150,64,800);
+  text(shortName({first:card.first,last:card.last}),222,40,500,.85);
+  text(isPoints?fmt(card.balance):`${fmt(card.balance)}/${fmt(req)}`,390,132,800);
+  text(isPoints?t('passHTML.8'):t('passHTML.9'),455,38,500,.85);
+  const q=qrcode(0,'M'); q.addData(card.code); q.make();
+  const n=q.getModuleCount(), side=680, x0=(W-side)/2, y0=520, cell=Math.floor((side-80)/n), qx=x0+(side-cell*n)/2, qy=y0+(side-cell*n)/2;
+  g.fillStyle='#ffffff'; box(x0,y0,side,side,36);
+  g.fillStyle='#000000'; for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(q.isDark(r,c)) g.fillRect(qx+c*cell,qy+r*cell,cell,cell);
+  text(card.code,y0+side+72,40,600,.9,true);
+  text(t('r_join_done.qrHint'),y0+side+150,38,600);
+  text(t('r_join_done.imgAsOf',{p0:new Date().toLocaleDateString(LANG==='ar'?'ar-IQ':'en-GB')}),H-120,30,400,.7);
+  text('MAHLI · محلي',H-62,30,700,.7);
+  const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+  if(!blob) throw new Error('failed');
+  return new File([blob],`mahalli-${String(b.slug||'card').replace(/[^\w-]/g,'')}.png`,{type:'image/png'});
+}
+// iPhone / Android: the share sheet ("Save Image" puts it in Photos); elsewhere a normal download
+async function saveImageFile(file){
+  if(navigator.canShare&&navigator.share&&navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file]}); return; }catch(e){ if(e&&e.name==='AbortError') return; }
+  }
+  const u=URL.createObjectURL(file), a=document.createElement('a'); a.href=u; a.download=file.name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000);
+}   // slug whose card was created or opened by the form a moment ago (welcome header)
 
 const WALLET_URL_RE=/^https:\/\/pay\.google\.com\/gp\/v\/save\/[\w.-]+$/;   // never navigate anywhere else
 route('join',(q,slug)=>({html:loadingView(),async mount(root){
   try{
+    if(!q.get('new')){ const m=q.get('m'); if(m||localStorage.getItem(memberKey(slug))) return go(`#/join/${slug}/done${m?'?m='+encodeURIComponent(m):''}`); }
     const pub=await fetchPublic(slug);
     if(!root.isConnected) return;
     if(!pub){ const mine=S.cloud&&S.business.slug===slug; root.innerHTML=mine?unavailableView(t('r_join.1'),'#/app/program',t('qr.activate')):unavailableView(t('r_join.2'),null); return; }
@@ -1737,7 +1780,7 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
           ${seg('jmode',[['new',t('r_join.7')],['login',t('r_join.8')]],'new')}
           <div id="jfHost"></div>
         </div>
-        <p class="tiny muted center">${t('r_join.12')} Google Wallet</p>
+        <p class="tiny muted center">${t('r_join.12')}</p>
       </div></div>`;
     const local=!S.cloud && S.user && S.business.slug===slug;
     const phoneField=`<div class="field"><label>${t('r_join.13')}</label><div class="phone-row">${countrySelect('cc',b.country,{dial:true})}<input class="input" name="phone" type="tel" inputmode="tel" required autocomplete="tel-national"></div></div>`;
@@ -1769,59 +1812,92 @@ route('join',(q,slug)=>({html:loadingView(),async mount(root){
           if(data.error) throw new Error(data.error);
           code=data.code;
         }
-        // straight to Google Wallet; the done page is only the fallback (and the retry button)
-        const doneHash=`#/join/${slug}/done?m=${encodeURIComponent(code)}`;
-        const r=await callWallet('save-link',{code});
-        if(r&&r.url&&WALLET_URL_RE.test(r.url)){
-          // The account exists now. If the browser never leaves this page (navigation blocked or stalled, in-app browser,
-          // Back from Google restoring this page from the cache) the form must not stay dead: fall back to the done page,
-          // which has the "Add to Google Wallet" retry button.
-          const toDone=()=>{ window.removeEventListener('pageshow',onShow); if(root.isConnected) go(doneHash); };
-          const onShow=ev=>{ if(ev.persisted) toDone(); };
-          window.addEventListener('pageshow',onShow);
-          setTimeout(()=>{ if(document.visibilityState==='visible') toDone(); },WALLET_REDIRECT_FALLBACK_MS);
-          location.href=r.url; return;
-        }
-        go(doneHash);
+        // every customer lands on the card page; Android (and desktop) can add the card to Google Wallet from there
+        localStorage.setItem(memberKey(slug),code); justJoined=slug;
+        go(`#/join/${slug}/done`);
       }catch(err){ btn.disabled=false; toast(errMsg(err)); } };
     bindSeg(root,'jmode',v=>{ mode=uiState.joinMode=v; draw(); });
     draw();
   }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
 }}));
 
-route('join/done',(q,slug)=>({html:loadingView(),async mount(root){
+route('join/done',(q,slug)=>{ let timer=0, onVis=null; return {html:loadingView(),
+  unmount(){ clearInterval(timer); if(onVis) document.removeEventListener('visibilitychange',onVis); },
+  async mount(root){
   try{
-    const code=(q.get('m')||'').toUpperCase();
+    // the code comes from a card link sent by the shop (?m=) or from this device, where it was saved after sign-up / login
+    const fromLink=(q.get('m')||'').toUpperCase();
+    const code=fromLink||(localStorage.getItem(memberKey(slug))||'').toUpperCase();
     const card=code?await fetchCard(code):null;
     if(!root.isConnected) return;
-    if(!card||!card.pub){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.1'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
-    const {b}=card.pub;
+    if(!card||!card.pub){ if(!fromLink) localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.1'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
+    const {b,d,p}=card.pub;
     const offered=applyShopLang(b);
-    if(b.slug!==slug){ localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.3'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
+    if(b.slug!==slug){ if(!fromLink) localStorage.removeItem(memberKey(slug)); root.innerHTML=unavailableView(t('r_join_done.3'),`#/join/${slug}?new=1`,t('r_join_done.2')); return; }
+    localStorage.setItem(memberKey(slug),card.code); localStorage.setItem(LAST_CARD_KEY,slug);
+    if(fromLink) history.replaceState(null,'',location.pathname+location.search+`#/join/${slug}/done`);   // the code does not stay in the address bar or the history
+    const welcome=justJoined===slug; justJoined='';
+    const ios=isIOS();
     document.title=`${t('r_join_done.4')} ${b.name}`;
+    // the QR holds the card code, as on the Google Wallet pass: the cashier scans it and adds the stamp (or finds the customer by phone)
+    const cardHTML=(pop=-1)=>`${passHTML({d,p,b,name:shortName({first:card.first,last:card.last}),count:card.balance,code:card.code,qr:true,popIndex:pop})}
+      ${card.rewards?`<div class="promo"><span style="font-size:28px">🎁</span><div style="flex:1"><b>${t('r_join_done.5',{p0:fmt(card.rewards)})}</b><span>${esc(rewardTextFor(p,b.currency))} — ${t('r_join_done.6')}</span></div></div>`:''}`;
     root.innerHTML=`<div class="view"><div class="body" style="padding-top:28px">
         <div class="join-lang join-lang-flow">${offered.length>1?langSwitchHTML():''}</div>
-        <div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
-          <h2 class="h-lg">${t('r_join_done.7',{p0:esc(card.first)})}</h2>
-          <p class="small muted">${t('r_join_done.8')}</p></div>
-        <button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
-        <p class="tiny muted center">${t('r_join_done.9')}</p>
+        ${welcome?`<div class="center stack" style="align-items:center"><div class="success-ic">${icon('check')}</div>
+          <h2 class="h-lg">${t('r_join_done.7',{p0:esc(card.first)})}</h2></div>`
+          :`<h2 class="h-lg center">${t('r_join_done.hi',{p0:esc(card.first)})}</h2>`}
+        <div class="stack" id="mcard">${cardHTML()}</div>
+        <p class="small muted center">${t('r_join_done.8')}</p>
+        <button class="btn btn-ghost btn-block" id="dl">${icon('doc')} ${t('r_join_done.dl')}</button>
+        ${ios
+          ? (isStandalone()?'':`<div class="promo" id="a2hs"><span class="a2hs-ic">${icon('share')}</span><div style="flex:1"><b>${t('r_join_done.iosTitle')}</b><span>${t('r_join_done.iosSteps')}</span></div></div>`)
+          : `<button class="gw-btn" id="gw" aria-label="Add to Google Wallet">${icon('wallet')}Add to Google Wallet</button>
+        <p class="tiny muted center">${t('r_join_done.9')}</p>`}
+        <button class="btn btn-ghost btn-sm" id="forget" style="align-self:center">${t('r_join_done.forget')}</button>
       </div></div>`;
-    // use the official button artwork when it has been added at assets/google-wallet-button.svg
-    const art=new Image(); art.onload=()=>{ const g=$('#gw',root); if(g){ g.classList.add('gw-official'); g.innerHTML='<img src="assets/google-wallet-button.svg" alt="Add to Google Wallet">'; } }; art.src='assets/google-wallet-button.svg';
-    $('#gw',root).onclick=async()=>{
-      const btn=$('#gw',root); btn.disabled=true;
-      const r=await callWallet('save-link',{code:card.code});
-      btn.disabled=false;
-      if(r.url&&WALLET_URL_RE.test(r.url)){ location.href=r.url; return; }   // never navigate anywhere else
-      if(r.error==='wallet_not_configured'||r.error==='offline'||!r.error||(!S.cloud&&S.user)){
-        openSheet('Google Wallet',`<div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>${t('r_join_done.10')}</b>
-          <span>${t('r_join_done.11')}</span></div>`,
-          `<button class="btn btn-primary" data-close-sheet>${t('r_join_done.12')}</button>`);
-      }else toast(t('r_join_done.13'));
+    $('#forget',root).onclick=()=>openSheet(t('r_join_done.forgetTitle'),`<p class="small muted">${t('r_join_done.forgetBody')}</p>`,
+      `<button class="btn btn-ghost" data-close-sheet>${t('customerSheet.cancel')}</button><button class="btn btn-primary" id="yes">${t('r_join_done.forgetYes')}</button>`,
+      sh=>{ $('#yes',sh).onclick=()=>{ localStorage.removeItem(memberKey(slug)); if(localStorage.getItem(LAST_CARD_KEY)===slug) localStorage.removeItem(LAST_CARD_KEY); closeSheet(); go(`#/join/${slug}?new=1`); }; });
+    // the image is prepared ahead, so the tap opens the share sheet at once (iOS refuses a share that comes too long after the tap)
+    let img=null; const prepImg=()=>{ img=cardImageFile({b,d,p,card}); img.catch(()=>{}); }; prepImg();
+    $('#dl',root).onclick=async()=>{ const btn=$('#dl',root); btn.disabled=true;
+      try{ await saveImageFile(await img); }catch(e){ console.error(e); toast(t('r_join_done.dlFail')); prepImg(); }
+      finally{ btn.disabled=false; } };
+    if(!ios){
+      // use the official button artwork when it has been added at assets/google-wallet-button.svg
+      const art=new Image(); art.onload=()=>{ const g=$('#gw',root); if(g){ g.classList.add('gw-official'); g.innerHTML='<img src="assets/google-wallet-button.svg" alt="Add to Google Wallet">'; } }; art.src='assets/google-wallet-button.svg';
+      $('#gw',root).onclick=async()=>{
+        const btn=$('#gw',root); btn.disabled=true;
+        const r=await callWallet('save-link',{code:card.code});
+        btn.disabled=false;
+        if(r.url&&WALLET_URL_RE.test(r.url)){ location.href=r.url; return; }   // never navigate anywhere else
+        if(r.error==='wallet_not_configured'||r.error==='offline'||!r.error||(!S.cloud&&S.user)){
+          openSheet('Google Wallet',`<div class="empty" style="padding:8px"><div class="ic">${icon('wallet')}</div><b>${t('r_join_done.10')}</b>
+            <span>${t('r_join_done.11')}</span></div>`,
+            `<button class="btn btn-primary" data-close-sheet>${t('r_join_done.12')}</button>`);
+        }else toast(t('r_join_done.13'));
+      };
+    }
+    // keep the balance in step with the shop: a stamp given at the counter shows up here without reloading
+    const started=Date.now(); let busy=false;
+    const refresh=async()=>{
+      if(busy||!root.isConnected||document.visibilityState!=='visible') return;
+      busy=true;
+      try{
+        const nc=await fetchCard(card.code);
+        if(!root.isConnected||!nc||!nc.pub) return;
+        if(nc.balance!==card.balance||nc.rewards!==card.rewards){
+          const pop=nc.balance>card.balance?nc.balance-1:-1;
+          card.balance=nc.balance; card.rewards=nc.rewards; $('#mcard',root).innerHTML=cardHTML(pop); prepImg();
+        }
+      }catch(_){ /* keep what is shown; the next refresh tries again */ }
+      finally{ busy=false; }
     };
+    timer=setInterval(()=>{ if(Date.now()-started>CARD_REFRESH_FOR_MS){ clearInterval(timer); return; } refresh(); },CARD_REFRESH_MS);
+    onVis=()=>refresh(); document.addEventListener('visibilitychange',onVis);
   }catch(err){ console.error(err); if(root.isConnected) root.innerHTML=unavailableView(errMsg(err)); }
-}}));
+}}; });
 
 /* ---------- Legal ---------- */
 const legalPage=(title,sections)=>({html:`<div class="view">${topbar(title,{back:S.user?'#/app/more':'#/',lang:true})}
