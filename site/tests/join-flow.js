@@ -176,7 +176,7 @@ const check=(name,ok,extra)=>{ if(ok){ pass++; console.log('ok   ',name); } else
           if(!('BarcodeDetector' in window)) return 'no-detector';
           const r=await new BarcodeDetector({formats:['qr_code']}).detect(im); return r[0]?r[0].rawValue:'none'; },buf.toString('base64')).catch(e=>'err '+e.message); }
       check(tag+'save as image: a PNG of the card is downloaded'+(info.qr==='no-detector'?' (QR decode not available in this browser)':' and its QR reads the card code'),
-        info.dl&&info.png&&info.name==='mahalli-milano.png'&&info.size>100000&&info.w===1080&&info.h>1800&&(info.qr===CODE||info.qr==='no-detector'),JSON.stringify(info));
+        info.dl&&info.png&&info.name==='mahalli-milano.png'&&info.size>100000&&info.w===1350&&info.h>1800&&(info.qr===CODE||info.qr==='no-detector'),JSON.stringify(info));
       await ctx.close(); }
 
     { // 15. the reward section shows the shop's real reward name and the progress towards it

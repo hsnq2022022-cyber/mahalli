@@ -725,6 +725,7 @@
 "r_join_done.iosSteps":"In Safari, tap the Share button, then “Add to Home Screen”.",
 "r_join_done.iosTitle":"Keep your card on your home screen",
 "r_join_done.hi":"Hello {p0}",
+"r_join_done.dlDone":"Card image saved to Downloads",
 "r_join_done.rewardProgressPts":"{p0} of {p1} points · {p2} to go",
 "r_join_done.rewardProgress":"{p0} of {p1} stamps · {p2} to go",
 "r_join_done.rewardLabel":"Your reward",

@@ -1723,7 +1723,7 @@ const LAST_CARD_KEY = 'mahalli:m:#last';   // slug of the card opened last on th
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const CARD_REFRESH_MS = 30000, CARD_REFRESH_FOR_MS = 600000;   // the open card re-reads its balance every 30 s for 10 minutes, and whenever the page becomes visible again
-let justJoined = '';
+let justJoined = '';   // slug whose card was created or opened by the form a moment ago (welcome header)
 // The customer's reward, from the shop's real program settings: name, progress and what is left (the server turns every
 // full set into a ready reward, so the balance is always below the requirement).
 function rewardInfo(p,card,cur){
@@ -1759,20 +1759,20 @@ async function cardImageFile({b,d,p,card}){
   const logoSrc=d.logo&&(/^data:image\/(png|jpeg|webp);base64,/.test(d.logo)?d.logo:safeLogo(d.logo));
   const logo=await loadLogo(logoSrc);
 
-  // ---- layout (px at 1080 wide) ----
-  const W=1080, M=48, CX=M, CW=W-2*M, P=56, IW=CW-2*P;
+  // ---- layout, in units of a 1080 px wide card; the PNG is drawn K times larger ----
+  // Reward and QR sit side by side: chat apps shrink a photo to about 1280 px on its long side, so a less tall image keeps more detail.
+  const W=1080, K=1.25, M=48, CX=M, CW=W-2*M, P=56, IW=CW-2*P;
   const n=Math.min(r.req,20), cols=r.req<=4?r.req:r.req<=8?4:5, rows=Math.ceil(n/cols), gap=30;
   const dia=Math.min(150,Math.floor((IW-gap*(cols-1))/cols));
   let y=M+P; const L={};
   L.top=y; y+=124+44;                                   // logo row
   L.body=y; y+=isStamps?rows*dia+(rows-1)*gap:190;      // stamps grid, or big number + bar
   y+=44; L.meta=y; y+=108;                              // dashed line + next reward / customer
-  L.rwd=y; y+=(r.ready?270:220)+40;                     // reward panel
-  const qrSide=600; L.qr=y; y+=qrSide+86+36;            // QR panel with the code under it
-  L.hint=y; y+=40+P;                                    // hint, end of card
+  const qrSide=400, botH=qrSide+64; y+=28; L.bot=y; y+=botH;   // reward panel | QR panel
+  y+=34; L.hint=y; y+=12+P;                             // hint, end of card
   const CH=y-M; L.foot=y+34; const H=y+150;
 
-  const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const g=cv.getContext('2d');
+  const cv=document.createElement('canvas'); cv.width=Math.round(W*K); cv.height=Math.round(H*K); const g=cv.getContext('2d'); g.setTransform(K,0,0,K,0,0);
   const font=(w,s)=>`${w} ${s}px ${IMG_FONT}`;
   const rr=(x,yy,w,h,rad)=>{ g.beginPath(); if(g.roundRect) g.roundRect(x,yy,w,h,rad); else g.rect(x,yy,w,h); };
   const fit=(str,max)=>{ str=String(str); if(g.measureText(str).width<=max) return str; while(str.length>1&&g.measureText(str+'…').width>max) str=str.slice(0,-1); return str+'…'; };
@@ -1852,27 +1852,31 @@ async function cardImageFile({b,d,p,card}){
   text(t('passHTML.13'),endX,L.meta+46,{w:500,s:28,alpha:.72,align:'end',max:IW/2-20});
   text(custName,endX,L.meta+92,{w:700,s:38,align:'end',max:IW/2-20});
 
-  // ---- reward panel ----
-  const rh=r.ready?270:220;
-  g.fillStyle=rgba(fg,.1); rr(CX+P,L.rwd,IW,rh,36); g.fill(); g.strokeStyle=rgba(fg,.14); g.lineWidth=3; rr(CX+P,L.rwd,IW,rh,36); g.stroke();
-  const icx=rtl?CX+CW-P-36-54:CX+P+36+54;
-  g.fillStyle=rgba(ac,.28); g.beginPath(); g.arc(icx,L.rwd+90,54,0,Math.PI*2); g.fill(); emoji('🎁',icx,L.rwd+94,54);
-  const tx=rtl?icx-54-30:icx+54+30, tw=IW-36-108-30-36;
-  text(t('r_join_done.rewardLabel'),tx,L.rwd+58,{w:500,s:28,alpha:.75,max:tw});
-  text(r.name,tx,L.rwd+108,{w:700,s:44,max:tw});
-  text(t(r.points?'r_join_done.rewardProgressPts':'r_join_done.rewardProgress',{p0:fmt(r.have),p1:fmt(r.req),p2:fmt(r.left)}),tx,L.rwd+156,{w:500,s:30,alpha:.85,max:tw});
-  bar(rtl?tx-tw:tx,L.rwd+178,tw,16,r.pct,rgba(fg,.2),ac);
-  if(r.ready){ const pill=t('r_join_done.5',{p0:fmt(r.ready)}); g.font=font(700,30); const pw=Math.min(IW-72,g.measureText(pill).width+56);
-    const pg=g.createLinearGradient(0,L.rwd+212,0,L.rwd+256); pg.addColorStop(0,'#ffe08a'); pg.addColorStop(1,'#f5c451'); g.fillStyle=pg; rr(rtl?tx-pw:tx,L.rwd+208,pw,48,24); g.fill();
-    text(pill,rtl?tx-28:tx+28,L.rwd+243,{w:700,s:30,color:'#4a2a00',max:pw-56}); }
+  // ---- reward panel (reading side) | QR panel (other side) ----
+  const rw=IW-qrSide-32, rx=rtl?CX+CW-P-rw:CX+P, qx=rtl?CX+P:CX+CW-P-qrSide, pad=32, inS=rtl?rx+rw-pad:rx+pad, inW=rw-2*pad;
+  g.fillStyle=rgba(fg,.1); rr(rx,L.bot,rw,botH,36); g.fill(); g.strokeStyle=rgba(fg,.14); g.lineWidth=3; rr(rx,L.bot,rw,botH,36); g.stroke();
+  const icx=rtl?inS-46:inS+46, icy=L.bot+pad+46;
+  g.fillStyle=rgba(ac,.28); g.beginPath(); g.arc(icx,icy,46,0,Math.PI*2); g.fill(); emoji('🎁',icx,icy+3,46);
+  text(t('r_join_done.rewardLabel'),rtl?icx-46-20:icx+46+20,icy+11,{w:500,s:30,alpha:.78,max:inW-112});
+  g.font=font(700,40); const words=String(r.name).split(/\s+/), lines=[]; let cur='';   // the reward name wraps on up to 3 lines
+  for(const wd of words){ const tryL=cur?cur+' '+wd:wd; if(!cur||g.measureText(tryL).width<=inW) cur=tryL; else{ lines.push(cur); cur=wd; } } if(cur) lines.push(cur);
+  if(lines.length>3){ lines[2]=lines.slice(2).join(' '); lines.length=3; }
+  let ty=L.bot+pad+92+52; lines.forEach(ln=>{ text(ln,inS,ty,{w:700,s:40,max:inW}); ty+=50; });
+  ty+=-2; text(t(r.points?'r_join_done.rewardProgressPts':'r_join_done.rewardProgress',{p0:fmt(r.have),p1:fmt(r.req),p2:fmt(r.left)}),inS,ty,{w:500,s:28,alpha:.88,max:inW,shrink:true});
+  bar(rtl?inS-inW:inS,ty+22,inW,14,r.pct,rgba(fg,.2),ac);
+  if(r.ready){ const pill=t('r_join_done.5',{p0:fmt(r.ready)}); g.font=font(700,28); const pw=Math.min(inW,g.measureText(pill).width+48), py=ty+60;
+    const pg=g.createLinearGradient(0,py,0,py+44); pg.addColorStop(0,'#ffe08a'); pg.addColorStop(1,'#f5c451'); g.fillStyle=pg; rr(rtl?inS-pw:inS,py,pw,44,22); g.fill();
+    text(pill,rtl?inS-24:inS+24,py+31,{w:700,s:28,color:'#4a2a00',max:pw-48,shrink:true}); }
 
-  // ---- QR (the existing card code, nothing new) ----
-  const qx=CX+(CW-qrSide)/2;
-  g.fillStyle='#ffffff'; rr(qx,L.qr,qrSide,qrSide+86,40); g.fill();
-  const q=qrcode(0,'M'); q.addData(card.code); q.make(); const nm=q.getModuleCount(), cell=Math.floor((qrSide-72)/nm), qs=cell*nm, ox=Math.round(qx+(qrSide-qs)/2), oy=Math.round(L.qr+(qrSide-qs)/2);
+  // ---- QR (the existing card code, nothing new), drawn on whole device pixels so it stays sharp ----
+  g.fillStyle='#ffffff'; rr(qx,L.bot,qrSide,botH,36); g.fill();
+  const q=qrcode(0,'M'); q.addData(card.code); q.make(); const nm=q.getModuleCount();
+  g.save(); g.setTransform(1,0,0,1,0,0);
+  const cell=Math.floor((qrSide-48)*K/nm), qs=cell*nm, ox=Math.round(qx*K+(qrSide*K-qs)/2), oy=Math.round(L.bot*K+24*K);
   g.fillStyle='#000000'; for(let rI=0;rI<nm;rI++) for(let cI=0;cI<nm;cI++) if(q.isDark(rI,cI)) g.fillRect(ox+cI*cell,oy+rI*cell,cell,cell);
-  g.save(); g.font='600 32px ui-monospace, Menlo, monospace'; g.fillStyle='#0b1b3a'; g.textAlign='center'; g.direction='ltr'; g.fillText(card.code,CX+CW/2,L.qr+qrSide+44); g.restore();
-  text(t('r_join_done.qrHint'),CX+CW/2,L.hint+12,{w:600,s:36,align:'center'});
+  g.restore();
+  g.save(); g.font='600 22px ui-monospace, Menlo, monospace'; g.fillStyle='#0b1b3a'; g.textAlign='center'; g.direction='ltr'; g.fillText(fit(card.code,qrSide-24),qx+qrSide/2,L.bot+botH-24); g.restore();
+  text(t('r_join_done.qrHint'),CX+CW/2,L.hint+12,{w:600,s:34,align:'center'});
 
   // ---- under the card ----
   text(t('r_join_done.imgAsOf',{p0:new Date().toLocaleDateString(LANG==='ar'?'ar-IQ':'en-GB')}),W/2,L.foot+30,{w:400,s:28,alpha:.7,align:'center',max:W-2*M});
@@ -1882,13 +1886,15 @@ async function cardImageFile({b,d,p,card}){
   if(!blob) throw new Error('failed');
   return new File([blob],`mahalli-${String(b.slug||'card').replace(/[^\w-]/g,'')}.png`,{type:'image/png'});
 }
-// iPhone / Android: the share sheet ("Save Image" puts it in Photos); elsewhere a normal download
+// Android and computers: a direct download (Android saves it in Downloads and the gallery shows it).
+// iPhone / iPad: the share sheet, where "Save Image" puts it in Photos (a download there would only reach the Files app).
 async function saveImageFile(file){
-  if(navigator.canShare&&navigator.share&&navigator.canShare({files:[file]})){
-    try{ await navigator.share({files:[file]}); return; }catch(e){ if(e&&e.name==='AbortError') return; }
+  if(isIOS()&&navigator.canShare&&navigator.share&&navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file]}); return 'shared'; }catch(e){ if(e&&e.name==='AbortError') return 'cancelled'; }
   }
-  const u=URL.createObjectURL(file), a=document.createElement('a'); a.href=u; a.download=file.name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000);
-}   // slug whose card was created or opened by the form a moment ago (welcome header)
+  const u=URL.createObjectURL(file), a=document.createElement('a'); a.href=u; a.download=file.name; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),60000);
+  return 'downloaded';
+}
 
 const WALLET_URL_RE=/^https:\/\/pay\.google\.com\/gp\/v\/save\/[\w.-]+$/;   // never navigate anywhere else
 route('join',(q,slug)=>({html:loadingView(),async mount(root){
@@ -1995,7 +2001,7 @@ route('join/done',(q,slug)=>{ let timer=0, onVis=null; return {html:loadingView(
     // the image is prepared ahead, so the tap opens the share sheet at once (iOS refuses a share that comes too long after the tap)
     let img=null; const prepImg=()=>{ img=cardImageFile({b,d,p,card}); img.catch(()=>{}); }; prepImg();
     $('#dl',root).onclick=async()=>{ const btn=$('#dl',root); btn.disabled=true;
-      try{ await saveImageFile(await img); }catch(e){ console.error(e); toast(t('r_join_done.dlFail')); prepImg(); }
+      try{ if(await saveImageFile(await img)==='downloaded') toast(t('r_join_done.dlDone')); }catch(e){ console.error(e); toast(t('r_join_done.dlFail')); prepImg(); }
       finally{ btn.disabled=false; } };
     if(!ios){
       // use the official button artwork when it has been added at assets/google-wallet-button.svg

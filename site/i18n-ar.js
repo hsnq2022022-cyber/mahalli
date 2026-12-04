@@ -725,6 +725,7 @@
 "r_join_done.iosSteps":"من Safari اضغط زر المشاركة، وبعدين «إضافة إلى الشاشة الرئيسية».",
 "r_join_done.iosTitle":"خلّي بطاقتك بالشاشة الرئيسية",
 "r_join_done.hi":"هلا {p0}",
+"r_join_done.dlDone":"انحفظت صورة البطاقة بالتنزيلات",
 "r_join_done.rewardProgressPts":"{p0} من {p1} نقطة · باقي {p2}",
 "r_join_done.rewardProgress":"{p0} من {p1} ختم · باقي {p2}",
 "r_join_done.rewardLabel":"مكافأتك",
