@@ -122,9 +122,9 @@ Deno.test('grid: columns follow the website (1-4 one row, up to 8 -> 4, more -> 
   for (let n = 1; n <= MAX_SLOTS; n++) {
     const L = layout(n);
     ok(L.slot >= 40 && L.slot <= 120, `n=${n}: slot ${L.slot}`);
-    ok(L.x0 >= 20 && L.y0 >= 20, `n=${n}: margin`);
+    ok(L.x0 >= 40 && L.y0 >= 40, `n=${n}: margin`);
     ok(L.x0 + L.cols * L.slot + (L.cols - 1) * L.gap <= WIDTH - 20, `n=${n}: too wide`);
-    ok(L.y0 + L.rows * L.slot + (L.rows - 1) * L.gap <= HEIGHT - 20, `n=${n}: too tall`);
+    ok(L.y0 + L.rows * L.slot + (L.rows - 1) * L.gap <= HEIGHT - 40, `n=${n}: too tall`);
   }
 });
 Deno.test('slots: earned / unearned / reward slot at the boundaries', () => {
@@ -296,4 +296,21 @@ Deno.test('http: d=l and d=r give different images; d=l is the plain left-to-rig
   eq(crc32(l), crc32(encodePng(renderStamps(P()), false)), 'd=l = LTR renderer output');
   eq(crc32(r), crc32(encodePng(renderStamps(P({ rtl: true })), false)), 'd=r = RTL renderer output');
   ok(crc32(l) !== crc32(r), 'directions differ');
+});
+
+Deno.test('v2: on a pure black card every empty slot is visible over its full height, with a 40 px safe margin', () => {
+  const p = P({ required: 8, balance: 0, bg: [0, 0, 0], fg: [0, 255, 0], ac: [255, 255, 0], rtl: true }), img = renderStamps(p);
+  const L = layout(8);
+  ok(L.y0 >= 40 && L.y0 + 2 * L.slot + L.gap <= HEIGHT - 40, 'margin');
+  for (let i = 0; i < 7; i++) {   // the 8th is the reward slot
+    const [cx, cy, s] = centreDir(8, i, true);
+    for (const [dx, dy] of [[0, -s / 2 + 1], [0, s / 2 - 1], [-s / 2 + 1, 0], [s / 2 - 1, 0]]) {   // top, bottom, sides of the outline
+      const c = px(img, cx + dx, cy + dy);
+      ok(Math.max(...c.slice(0, 3)) >= 50, `slot ${i} outline at ${dx},${dy} invisible: ${c}`);
+    }
+    const well = px(img, cx - s * 0.3, cy - s * 0.2);
+    ok(well[0] >= 12 && well[0] <= 60, `slot ${i}: well should be lifted on black: ${well}`);
+  }
+  const rowsWithInk = [...Array(HEIGHT).keys()].filter((y) => [...Array(WIDTH).keys()].some((x) => Math.max(...px(img, x, y).slice(0, 3)) > 20));
+  ok(rowsWithInk[0] >= 30 && rowsWithInk[rowsWithInk.length - 1] <= HEIGHT - 30, `ink outside the safe area: ${rowsWithInk[0]}..${rowsWithInk.at(-1)}`);
 });

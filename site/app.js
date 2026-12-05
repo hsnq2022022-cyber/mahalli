@@ -1505,9 +1505,11 @@ route('app/designer',()=>{
       $$('[data-hex]',P).forEach(i=>i.onchange=e=>{ const v=e.target.value.trim(); if(/^#[0-9a-f]{6}$/i.test(v)){ d[i.dataset.hex]=v; commit(); drawPanel(); } else { toast(t('r_app_designer.27')); e.target.value=d[i.dataset.hex]; } });
       $('#customE',P)&&($('#customE',P).oninput=e=>{ const v=e.target.value.trim(); if(v){ d.emoji=[...v][0]; commit(); } });
       $('#bname',P)&&($('#bname',P).oninput=e=>{ S.business.name=e.target.value; save(); pv(); });
-      $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; resizeImage(f,256).then(async url=>{
-        if(isCloud()){ const blob=dataUrlToBlob(url); const path=`${S.business.id}/logo-${Date.now()}.png`;
-          const {error}=await SB.storage.from('logos').upload(path,blob,{contentType:'image/png',upsert:false}); if(error) throw error;
+      // cloud: 660x660 with a 15% transparent margin, so Google Wallet's round logo frame never cuts it (the bucket
+      // takes at most 1 MB: a larger PNG is sent as JPEG on the card colour). Demo: 256 px, kept in localStorage.
+      $('#logo',P)&&($('#logo',P).onchange=e=>{ const f=e.target.files[0]; if(!f) return; (isCloud()?resizeImage(f,660,0.15,{maxBytes:950000,fill:d.bg}):resizeImage(f,256)).then(async url=>{
+        if(isCloud()){ const blob=dataUrlToBlob(url), jpg=blob.type==='image/jpeg'; const path=`${S.business.id}/logo-${Date.now()}.${jpg?'jpg':'png'}`;
+          const {error}=await SB.storage.from('logos').upload(path,blob,{contentType:blob.type,upsert:false}); if(error) throw error;
           url=SB.storage.from('logos').getPublicUrl(path).data.publicUrl; }
         d.logo=url; commit(); drawPanel(); }).catch(e=>toast(errMsg(e))); });
     };
@@ -1521,9 +1523,14 @@ route('app/designer',()=>{
   }};
 });
 function dataUrlToBlob(u){ const [h,b]=u.split(','); const bin=atob(b); const a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return new Blob([a],{type:(h.match(/:(.*?);/)||[])[1]||'image/png'}); }   // no fetch(data:) — CSP connect-src blocks it
-function resizeImage(file,size){
+// square centre crop to size x size; pad = transparent margin on each side (fraction of size); maxBytes: if the PNG is
+// larger, a JPEG on `fill` is returned instead (JPEG has no transparency)
+function resizeImage(file,size,pad=0,{maxBytes=0,fill='#ffffff'}={}){
   return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>{ const img=new Image(); img.onload=()=>{ const c=document.createElement('canvas'); c.width=c.height=size;
-    const s=Math.min(img.width,img.height); c.getContext('2d').drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,size,size); res(c.toDataURL('image/png')); }; img.onerror=rej; img.src=r.result; }; r.onerror=rej; r.readAsDataURL(file); });
+    const s=Math.min(img.width,img.height), m=Math.round(size*pad), inner=size-2*m, draw=g=>g.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,m,m,inner,inner);
+    draw(c.getContext('2d')); let url=c.toDataURL('image/png');
+    if(maxBytes && url.length*0.75>maxBytes){ const g=c.getContext('2d'); g.clearRect(0,0,size,size); g.fillStyle=fill; g.fillRect(0,0,size,size); draw(g); url=c.toDataURL('image/jpeg',0.9); }
+    res(url); }; img.onerror=rej; img.src=r.result; }; r.onerror=rej; r.readAsDataURL(file); });
 }
 function contrastNote(a,b){
   const L=h=>{ const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4); return .2126*c[0]+.7152*c[1]+.0722*c[2]; };

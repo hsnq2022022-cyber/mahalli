@@ -50,7 +50,7 @@ Deno.test('5. pass shows progress, reward count and brand (Arabic default + Engl
   eq(mod(o, 'reward').body, 'قهوة مجانية'); eq(mod(o, 'brand').header, 'محلي · MAHLI');
   eq(o.secondaryLoyaltyPoints.balance, { int: 0 });
   eq(o.loyaltyPoints.localizedLabel.translatedValues[0].value, 'Stamps');
-  eq(o.textModulesData.length, 4, 'well under the 10-module limit');
+  eq(o.textModulesData.map((m: any) => m.id), ['customer', 'balance', 'progress', 'next', 'reward', 'brand'], 'well under the 10-module limit');
 });
 
 Deno.test('6. reward ready: count, expiry date, full bar', () => {
@@ -136,7 +136,7 @@ const strip = (o: any) => { const { heroImage: _h, ...rest } = o; return rest; }
 
 Deno.test('16. stamp card: heroImage = canonical wallet-stamps URL of the design and the stamp count', () => {
   const o = build(cust({ balance: 3 }), withDesign(), { stampImageBase: BASE });
-  eq(o.heroImage.sourceUri.uri, `${BASE}?v=1&i=2615&r=8&n=3&bg=0F52BA&fg=EEF5FB&ac=A6C5D7&d=l`);
+  eq(o.heroImage.sourceUri.uri, `${BASE}?v=2&i=2615&r=8&n=3&bg=0F52BA&fg=EEF5FB&ac=A6C5D7&d=l`);
   eq(o.heroImage.contentDescription.defaultValue, { language: 'ar', value: 'بطاقة الأختام: 3 من 8' });
   eq(o.heroImage.contentDescription.translatedValues, [{ language: 'en', value: 'Stamp card: 3 of 8' }]);
   eq(o.loyaltyPoints.balance, { string: '3/8' }, 'numeric progress kept');

@@ -77,6 +77,18 @@ export function buildObject(c: any, bundle: any, o: PassOptions) {
     },
     barcode: { type: 'QR_CODE', value: c.code, alternateText: c.code },
     textModulesData: [
+      // 'customer', 'balance' and 'next' are the card rows of the class template (class_sync.ts CARD_ROWS)
+      {
+        id: 'customer', header: 'الزبون', localizedHeader: tr('الزبون', 'Customer'),
+        body: `${c.first_name} ${c.last_name}`.trim() || c.code,
+        localizedBody: tr(`${c.first_name} ${c.last_name}`.trim() || c.code, `${c.first_name} ${c.last_name}`.trim() || c.code),
+      },
+      {
+        id: 'balance',
+        header: isPoints ? 'النقاط' : 'الأختام', localizedHeader: tr(isPoints ? 'النقاط' : 'الأختام', isPoints ? 'Points' : 'Stamps'),
+        body: isPoints ? `${c.balance}` : `${c.balance}/${required}`,
+        localizedBody: tr(isPoints ? `${c.balance}` : `${c.balance}/${required}`, isPoints ? `${c.balance}` : `${c.balance}/${required}`),
+      },
       {
         id: 'progress',
         header: isPoints ? 'تقدّم النقاط' : 'تقدّم الأختام', localizedHeader: tr(isPoints ? 'تقدّم النقاط' : 'تقدّم الأختام', isPoints ? 'Points progress' : 'Stamp progress'),

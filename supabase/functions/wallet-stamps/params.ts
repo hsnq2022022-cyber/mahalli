@@ -8,7 +8,7 @@
 //   r   slots = programs.required                n   stamps earned (clamped to r when drawing)
 //   bg / fg / ac   card colours                  d   reading direction: r = right-to-left (Arabic), l = left-to-right
 
-export const RENDER_VERSION = 1;
+export const RENDER_VERSION = 2;   // 2: 40 px margin + outlined empty slots (v=1 URLs still accepted, drawn as v2)
 export const MAX_SLOTS = 20;   // site/app.js passHTML shows at most 20 slots; the designer allows up to 20 stamps
 
 // The stamp icons the merchant can pick (site/app.js EMOJIS), same order. Keys are the Unicode code points in lower-case

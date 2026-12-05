@@ -3,7 +3,7 @@
 // customer (no code, id or name): it is the same for every customer of a shop with the same number of stamps.
 // The icon table mirrors supabase/functions/wallet-stamps/params.ts ICONS (checked by tests there).
 
-export const STAMP_RENDER_VERSION = 1;   // = wallet-stamps RENDER_VERSION
+export const STAMP_RENDER_VERSION = 2;   // = wallet-stamps RENDER_VERSION
 export const STAMP_MAX_SLOTS = 20;
 
 const ICON_KEYS: Readonly<Record<string, string>> = {

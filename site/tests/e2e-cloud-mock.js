@@ -52,7 +52,7 @@ const rpc={
   const rtPush=(table,type,record)=>{ if(!rt) throw new Error('realtime not joined');
     const ids=rt.pc.filter(c=>c.table===table&&(c.event===type||c.event==='*')).map(c=>c.id);
     rt.ws.send(JSON.stringify([rt.jr,null,rt.topic,'postgres_changes',{ids,data:{schema:'public',table,commit_timestamp:new Date().toISOString(),type,columns:[],record,old_record:{},errors:null}}])); };
-  let stored=null; const errs=[]; const opLog=[]; const fault={}; const applied=new Map(); const tombs=new Set(); p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
+  let storedBody=null, stored=null; const errs=[]; const opLog=[]; const fault={}; const applied=new Map(); const tombs=new Set(); p.on('pageerror',e=>errs.push('PAGEERR '+e.message));
   p.on('console',m=>{ if(m.type()==='error'&&!/ERR_TUNNEL|Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await ctx.route(/supabase\.co/,async route=>{
     const req=route.request(), u=new URL(req.url()), m=req.method();
@@ -63,7 +63,7 @@ const rpc={
     if(path==='/auth/v1/token') return route.fulfill(J(session(authUser)));
     if(path==='/auth/v1/user') return route.fulfill(J(authUser));
     if(path==='/auth/v1/logout'){ authUser=null; return route.fulfill({status:204,headers:CORS}); }
-    if(path.startsWith('/storage/v1/object/logos/')){ stored=path; return route.fulfill(J({Key:path}));}
+    if(path.startsWith('/storage/v1/object/logos/')){ stored=path; storedBody=route.request().postDataBuffer(); return route.fulfill(J({Key:path}));}
     if(path.startsWith('/storage/v1/object/public/logos/')) return route.fulfill({status:200,contentType:'image/png',headers:CORS,body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
     if(path==='/auth/v1/recover') return route.fulfill(J({}));
     if(path.startsWith('/functions/v1/wallet')) return route.fulfill(J({error:'wallet_not_configured'},503));
@@ -265,7 +265,12 @@ const rpc={
     await p2.close(); });
   await step('Arabic digits + leading zero = same customer',async()=>{ await p.goto(base+'#/app/customers'); await p.click('#addBtn'); await p.fill('[name=first]','Dup'); await p.fill('[name=phone]','٠٧٨٠١١١٢٢٢٢'); await p.click('#save'); await p.waitForSelector('text=already registered'); if(db.customers.filter(c=>c.phone==='7801112222').length!==1) throw new Error('duplicate created'); await p.keyboard.press('Escape'); });
 
-  await step('logo upload (no fetch(data:), shows in settings)',async()=>{ await p.goto(base+'#/app/designer'); await p.click('[data-seg=tab] [data-v=brand]'); const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64'); await p.setInputFiles('#logo',{name:'l.png',mimeType:'image/png',buffer:png}); await p.waitForSelector('#rmLogo',{timeout:5000}); if(!stored) throw new Error('logo not uploaded'); await p.goto(base+'#/app/more'); await p.waitForSelector('.pass-logo img'); });
+  await step('logo upload (no fetch(data:), shows in settings)',async()=>{ await p.goto(base+'#/app/designer'); await p.click('[data-seg=tab] [data-v=brand]'); const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64'); await p.setInputFiles('#logo',{name:'l.png',mimeType:'image/png',buffer:png}); await p.waitForSelector('#rmLogo',{timeout:5000}); if(!stored) throw new Error('logo not uploaded');
+    // the stored logo is a 660x660 PNG (Google Wallet logo size) whose corner is transparent (15% safe margin)
+    const at=storedBody?storedBody.indexOf(Buffer.from([0x89,0x50,0x4e,0x47])):-1; if(at<0||!/\.png$/.test(stored)) throw new Error('uploaded logo is not a PNG: '+stored);
+    const w=storedBody.readUInt32BE(at+16), h=storedBody.readUInt32BE(at+20); if(w!==660||h!==660) throw new Error(`logo is ${w}x${h}, expected 660x660`);
+    const corner=await p.evaluate(async b64=>{ const img=new Image(); img.src='data:image/png;base64,'+b64; await img.decode(); const c=document.createElement('canvas'); c.width=c.height=660; const g=c.getContext('2d'); g.drawImage(img,0,0); return [g.getImageData(20,20,1,1).data[3], g.getImageData(330,330,1,1).data[3]]; }, storedBody.subarray(at).toString('base64'));
+    if(corner[0]!==0||corner[1]===0) throw new Error('expected a transparent margin and an opaque centre: '+corner); await p.goto(base+'#/app/more'); await p.waitForSelector('.pass-logo img'); });
   await step('XSS: hostile logo_url / emoji / maps never execute',async()=>{
     const slug0=db.businesses[0].slug;
     db.card_designs[0].logo_url='https://x" onerror="window.__xss=1';

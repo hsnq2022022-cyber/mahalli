@@ -257,8 +257,9 @@ Deno.serve(async (req) => {
       const { data: own } = await user.rpc('is_owner', { b: bid });
       if (!own) return json({ error: 'forbidden' }, 403);
       try {
-        const result = await ensureClass(sa, await loadBusinessBundle(bid), true);
-        return json({ status: 'synced', result });
+        const { result, template } = await ensureClass(sa, await loadBusinessBundle(bid), true);
+        if (template === 'rejected') console.warn('class template rejected by Google; class saved without it');
+        return json({ status: 'synced', result, template });
       } catch (e) {
         if (!(e instanceof ClassSyncError)) throw e;
         console.error(e.message);   // Google's status and short message only

@@ -10,12 +10,16 @@
 // top-right and puts the tick badge at the stamp's top-left (CSS inset-inline-end); left-to-right is the mirror image.
 // Only positions are mirrored; icons, the tick glyph and the tilt are drawn the same way, as on the website.
 // Background = the card colour (opaque), so the image blends into a pass whose class colour is the same bg.
+// Version 2 (Dec 2026): a 40 px safe margin on every side, and every unearned slot gets an outline in the card's text
+// colour (fg), so empty slots stay visible on very dark cards: on pure black the website's "pressed-in" darkening has
+// nothing to darken, and only the slot's bottom highlight showed, which looked like a clipped top row.
 import { decodePng, type Raster } from './png.ts';
 import { GIFT_KEY, MAX_SLOTS, type Rgb, type StampParams } from './params.ts';
 import { GLYPHS } from './glyphs.ts';
 
 export const WIDTH = 1032, HEIGHT = 336;   // 3.1:1, the hero image size Google recommends for passes (UNVERIFIED on device)
-const PAD = 20, MAX_SLOT = 120, GAP = 0.2;   // gap 10px for a 50px stamp on the website
+export const PAD = 40;   // safe margin on every side (>= 20 dp at Google's 2x hero density)
+const MAX_SLOT = 120, GAP = 0.2;   // gap 10px for a 50px stamp on the website
 const EM = 18 / 50, GLYPH_EM = 1.17;          // website: 18px icon in a 50px stamp; a colour emoji is ~1.17em tall
 
 export const columnsFor = (n: number) => (n <= 4 ? n : n <= 8 ? 4 : 5);
@@ -97,6 +101,13 @@ export function resize(src: Raster, size: number): Raster {
 type Canvas = { px: Float32Array };   // opaque RGB, 0..255
 const cov = (d: number) => Math.min(1, Math.max(0, 0.5 - d));          // signed distance -> pixel coverage
 const soft = (d: number, blur: number) => 1 - Math.min(1, Math.max(0, (d + blur) / (2 * blur)));   // blurred edge
+// relative luminance (WCAG), 0 = black .. 1 = white
+export const luminance = (c: Rgb) => {
+  const ch = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+};
+// below this the card is so dark that darkening it is invisible: the empty slot is lifted instead
+export const VERY_DARK = 0.03;
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const WHITE: Rgb = [255, 255, 255], BLACK: Rgb = [0, 0, 0];
 function over(c: Canvas, x: number, y: number, col: Rgb, a: number) {
@@ -127,7 +138,8 @@ function drawSlot(c: Canvas, s: Slot, cx: number, cy: number, size: number, p: S
   const isDumbbell = iconKey === 'dumbbell';
   const gsize = Math.max(1, Math.round(iconEm * em * (isDumbbell ? 1 : GLYPH_EM)));
   const icon = isDumbbell ? dumbbell(gsize, s.filled ? bg : fg) : resize(glyph(iconKey), gsize);
-  const iconAlpha = s.filled || s.goal ? 1 : 0.26, grey = !s.filled && !s.goal;
+  const veryDark = luminance(bg) < VERY_DARK;
+  const iconAlpha = s.filled || s.goal ? 1 : veryDark ? 0.42 : 0.3, grey = !s.filled && !s.goal;
   // the tick badge (17px, 3px outside the top-right corner), in the stamp's rotated frame
   const bR = 8.5 * k, bx = (p.rtl ? -1 : 1) * (R + 3 * k - bR), by = -R - 3 * k + bR;
   const gold0: Rgb = [0xff, 0xf6, 0xd6], gold1: Rgb = [0xf5, 0xc4, 0x51], gold2: Rgb = [0xc9, 0x8a, 0x12];
@@ -166,10 +178,16 @@ function drawSlot(c: Canvas, s: Slot, cx: number, cy: number, size: number, p: S
       over(c, x, y, ac, 0.14 * inside);
       over(c, x, y, ac, inside * (1 - cov(d + 2 * k)));
     } else {
-      // pressed-in well: black 16%, inset 0 2px 5px rgba(0,0,0,.32), inset 0 -1px 0 rgba(255,255,255,.1)
-      over(c, x, y, BLACK, 0.16 * inside);
-      over(c, x, y, BLACK, 0.32 * inside * (1 - soft(Math.hypot(lx, ly - 2 * k) - R, 2.5 * k)));
+      // pressed-in well: black 16%, inset 0 2px 5px rgba(0,0,0,.32), inset 0 -1px 0 rgba(255,255,255,.1);
+      // on a very dark card the well is lifted (white 9%) instead, since black cannot get darker
+      if (veryDark) over(c, x, y, WHITE, 0.09 * inside);
+      else {
+        over(c, x, y, BLACK, 0.16 * inside);
+        over(c, x, y, BLACK, 0.32 * inside * (1 - soft(Math.hypot(lx, ly - 2 * k) - R, 2.5 * k)));
+      }
       over(c, x, y, WHITE, 0.1 * inside * (1 - cov(Math.hypot(lx, ly + 1 * k) - R)));
+      // outline in the card's text colour: the slot's full circle is always visible, whatever the background
+      over(c, x, y, fg, (veryDark ? 0.5 : 0.38) * inside * (1 - cov(d + 2 * k)));
     }
     // icon (centred), with the website's 0 1px 0 white 30% drop shadow on earned stamps
     const gxp = lx + icon.width / 2, gyp = ly + icon.height / 2;
